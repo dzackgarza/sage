@@ -24,6 +24,13 @@ export SAGE_FAT_BINARY=no
 export MTXLIB=/sage/.venv/share/meataxe
 export MAKE="make -j2"
 export CONFIG_SHELL=/bin/bash
+export CC=gcc
+export CXX=g++
+export FC=gfortran
+export CFLAGS=
+export CXXFLAGS=
+export FCFLAGS=
+export F77FLAGS=
 
 source /sage/build/bin/sage-dist-helpers
 
@@ -43,6 +50,8 @@ install_sage_package() {
     upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
     if [[ "$name" == mcqd ]]; then
         source=https://gitlab.com/janezkonc/mcqd/-/archive/v1.0.0/mcqd-v1.0.0.tar.bz2
+    elif [[ "$name" == gap3 ]]; then
+        source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
     elif [[ -n "$upstream_url" ]]; then
         source=${upstream_url//VERSION/$version}
     else
