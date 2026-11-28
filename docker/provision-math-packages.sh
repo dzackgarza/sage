@@ -70,10 +70,19 @@ install_sage_package() {
         cp "$package_dir/CMakeLists.txt" "$source_dir/CMakeLists.txt"
     fi
     export PKG_NAME=$name
-    (
-        cd "$build_dir"
-        source "$package_dir/spkg-install.in"
-    )
+    if [[ "$name" == mcqd ]]; then
+        (
+            cd "$source_dir"
+            g++ -std=c++17 -fPIC -shared mcqd.cpp -o libmcqd.so
+            cp mcqd.h /sage/.venv/include/
+            cp libmcqd.so /sage/.venv/lib/
+        )
+    else
+        (
+            cd "$build_dir"
+            source "$package_dir/spkg-install.in"
+        )
+    fi
     rm -rf "$build_dir" "$archive"
 }
 
