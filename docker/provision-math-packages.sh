@@ -50,8 +50,9 @@ install_sage_package() {
         /sage/build/bin/sage-download-file --allow-upstream "$source" "$archive"
     )
     build_dir=$(mktemp -d)
-    tar -xf "$archive" -C "$build_dir"
-    source_dir=$(find "$build_dir" -mindepth 1 -maxdepth 1 -type d | head -1)
+    source_dir="$build_dir/src"
+    mkdir -p "$source_dir"
+    tar -xf "$archive" -C "$source_dir" --strip-components=1
     export PKG_NAME=$name
     (
         cd "$source_dir"

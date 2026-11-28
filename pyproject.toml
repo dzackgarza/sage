@@ -1,11 +1,9 @@
 [build-system]
 build-backend = 'mesonpy'
-# Minimum requirements for the build system to execute.
 requires = [
   'cypari2 >=2.2.1; sys_platform != "win32"',
   'meson >=1.11.2',
   'meson-python',
-  # Exclude 1.12.0 because of https://github.com/sagemath/cysignals/issues/212
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'gmpy2 >=2.1.5',
@@ -14,14 +12,7 @@ requires = [
   'numpy >=2.5',
 ]
 [tool.meson-python.args]
-# Prevent meson from trying to install the autoconf subprojects
-# otherwise we hit https://github.com/mesonbuild/meson-python/issues/598
-# The subprojects have to set the rpath to the build directory, which should work as long as
-# we don't use build isolation.
-# Also don't install subprojects providing static libraries as per https://mesonbuild.com/meson-python/how-to-guides/shared-libraries.html#static-library-from-subproject
-# This actually covers all current subprojects; so just don't install any of them. 
 install = ['--skip-subprojects']
-# Ensure that ``library`` targets are built as static, and nothing gets installed
 setup = ['--default-library=static']
 
 [project]
@@ -44,7 +35,6 @@ dependencies = [
   'conway-polynomials >=0.8',
   'cypari2 >=2.2.1; sys_platform != "win32"',
   'six >=1.15.0',
-  # Exclude 1.12.0 because of https://github.com/sagemath/cysignals/issues/212
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'fpylll >=0.5.9; sys_platform != "win32"',
@@ -61,7 +51,6 @@ dependencies = [
   'pexpect >=4.8.0',
   'pillow >=7.2.0',
   'platformdirs',
-  # Issue #30922: pplpy 0.8.4 and earlier do not declare dependencies correctly
   'pplpy >=0.8.6; sys_platform != "win32"',
   'primecountpy; sys_platform != "win32"',
   'ptyprocess > 0.5',
@@ -69,7 +58,6 @@ dependencies = [
   'scipy >=1.15',
   'sphinx >=9.1, <10',
   'sympy >=1.6, <2.0',
-  # TODO: Remove this once the migration to meson is complete
   'pkgconfig',
   'traitlets',
 ]
@@ -86,13 +74,10 @@ R = ['rpy2 >=3.3']
 extra = [
   'igraph',
   'lrcalc ~=2.1; sys_platform != "win32"',
-  #'p_group_cohomology >=3.3', # Only used in tests, not available on PyPI
   'pycosat >=0.6.3',
-  'pynormaliz >=2.18; platform_machine != "aarch64" and platform_machine != "arm64"', # Not yet available for Linux aarch64
-  #'sage_numerical_backends_coin', # uv fails to generate a lock file with this, disabled until there is a new release
+  'pynormaliz >=2.18; platform_machine != "aarch64" and platform_machine != "arm64"',
 ]
 test = ["pytest-xdist"]
-#giac = ['sagemath_giac'] # Not yet available on PyPI (https://github.com/sagemath/sagemath-giac/issues/3)
 
 [project.readme]
 content-type = "text/markdown"
@@ -105,26 +90,16 @@ sage = "sage.cli.__main__:main"
 platforms = ['linux-64', 'linux-aarch64', 'osx-64', 'osx-arm64']
 
 [tool.pytest.ini_options]
-# sage.libs.giac is a stub to keep the old imports working; all
-# it does is try to import sagemath_giac.
-# `docker` and `results` hold scripts that drive this environment -- the image
-# check, the consumer check, the adoption rehearsal -- not modules of Sage. They
-# import sage_extensions and assert the GAP roots of an installed runtime, which is
-# exactly what they are for and exactly what "all modules can be imported" cannot
-# do; collecting them made that check report the environment's absence.
 norecursedirs = "local prefix venv build builddir pkgs .git .github src/doc src/bin src/sage/libs/giac tools subprojects docker results"
 python_files = "*_test.py"
-# The "no:warnings" is to stop pytest from capturing warnings so that they are printed to the output of the doctest
 addopts = "--import-mode importlib -p no:warnings --strict-markers"
 doctest_optionflags = "NORMALIZE_WHITESPACE ELLIPSIS"
-# https://docs.pytest.org/en/stable/reference/reference.html#confval-consider_namespace_packages
 consider_namespace_packages = true
 markers = [
   "long: long-running tests",
   "longlong: extremely long-running tests",
 ]
 
-# External dependencies in the format proposed by https://peps.python.org/pep-0725
 [external]
 build-requires = [
   "pkg:generic/pkg-config",
@@ -214,21 +189,14 @@ extra = [
   "pkg:generic/qepcad",
   "pkg:generic/tides",
 ]
-# Uncommented for now as most devs probably don't need to run it locally
-# docs-pdf = [
-#   "pkg:generic/latexmk",
-#   "pkg:generic/lualatex",
-#   "pkg:fonts/freefonts",
-#   "pkg:generic/xindy",
-# ]
 
 [dependency-groups]
 dev = [
   "cibuildwheel",
   "grayskull",
-  "meson >=1.11.2", # Duplicate build-system requirement to fix editable installs with uv
-  "meson-python", # Duplicate build-system requirement to fix editable installs with uv
-  "ninja", # Duplicate build-system requirement to fix editable installs with uv
+  "meson >=1.11.2",
+  "meson-python",
+  "ninja",
   "pygithub",
   "pytest",
   "python-build",
@@ -237,14 +205,14 @@ dev = [
   "ty >=0.0.12",
   "uv",
   "virtualenv >=21.14.13",
-  'cypari2 >=2.2.1; sys_platform != "win32"', # Duplicate build-system requirement to fix editable installs with uv
-  'cysignals >=1.12.1', # Duplicate build-system requirement to fix editable installs with uv
-  'cython >=3.1.0', # Duplicate build-system requirement to fix editable installs with uv
-  'gmpy2 >=2.1.5', # Duplicate build-system requirement to fix editable installs with uv
-  'jinja2', # Duplicate build-system requirement to fix editable installs with uv
-  'memory_allocator', # Duplicate build-system requirement to fix editable installs with uv
-  'meson-python', # Duplicate build-system requirement to fix editable installs with uv
-  'numpy >=2.5', # Duplicate build-system requirement to fix editable installs with uv
+  'cypari2 >=2.2.1; sys_platform != "win32"',
+  'cysignals >=1.12.1',
+  'cython >=3.1.0',
+  'gmpy2 >=2.1.5',
+  'jinja2',
+  'memory_allocator',
+  'meson-python',
+  'numpy >=2.5',
 ]
 docs = [
   "docutils",
@@ -257,17 +225,17 @@ docs = [
 ]
 lint = ["flake8-rst-docstrings", "pycodestyle", "relint", "ruff"]
 research-environment = [
+  "admcycles==1.4",
+  "database-knotinfo==2026.11.2",
   "dzack-research",
+  "gurobipy==13.0.3",
   "igraph",
   "jupymake",
   "jupyter-mcp-server",
   "latticedb",
   "lrcalc ~=2.1",
   "mypy",
-  # cdd.gmp, the facet-orbit route of sage-indefinite-port imports it
-  # (facet_orbits.py:154); built from source against the image's libcddgmp, which
-  # is what makes `cdd.gmp` the exact-rational backend rather than `cdd`'s doubles
-  # (sage#34).
+  "ore-algebra",
   "pycddlib >=3.0.2",
   "pycosat >=0.6.3",
   "pynormaliz >=2.18",
@@ -284,7 +252,6 @@ research-environment = [
 ]
 test = ["coverage", "pytest"]
 
-# >>> generated: research-environment-tests (docker/research-test-dependencies.py)
 research-environment-tests = [
   "coverage>=7.10",
   "hypothesis>=6.167.1,>=6.165,<7",
@@ -308,16 +275,7 @@ research-environment-tests = [
   "sage-stubs",
   "types-pyyaml>=6,>=6.0.12.20260906",
 ]
-# <<< generated: research-environment-tests
 
-# Every research project is fetched from its repository, so this environment is
-# constructible anywhere -- a container, a CI runner, a second machine -- and
-# not only in one directory layout on one desk. A sibling path here is baked
-# into uv.lock as `editable = "../../research"`, which no other checkout can
-# resolve; that is what stopped the environment from ever being published.
-#
-# research-environment-sync reinstalls any of these it finds checked out
-# locally, so editing them stays live without a path here.
 [tool.uv.sources]
 dzack-research = { git = "https://github.com/dzackgarza/research" }
 jupyter-mcp-server = { git = "https://github.com/dzackgarza/jupyter-mcp-server" }
@@ -332,45 +290,12 @@ sage-mypy-category-plugin = { git = "https://github.com/dzackgarza/sagemath-mypy
 sage-stubs = { git = "https://github.com/dzackgarza/sage-stubs.git" }
 tree-sitter-sage = { git = "https://github.com/dzackgarza/tree-sitter-sage" }
 vinal = { git = "https://github.com/dzackgarza/vinal.git" }
-# Match build/pkgs/cypari and dimpase/tap/cypari2 for PARI 2.19 compatibility.
 cypari2 = { url = "https://github.com/sagemath/cypari2/archive/3d7553e63d88ccafc445fa5cf577dad65a056d88.tar.gz" }
+ore-algebra = { git = "https://github.com/dzackgarza/ore_algebra", rev = "cc9eca1dbaec5405161ff850d20b9f081c3be41b" }
 
 [tool.ty]
 [tool.ty.rules]
-# Existing failures
-# TODO: Fix those, and then remove the "ignore" rules below.
-# Obtained via ty check --output-format=concise 2>&1 | tee /tmp/ty-check.log; awk 'match($0,/(error)\[([^]]+)\]/,m){c[m[2]]++} END{for (k in c) printf "%7d %s\n", c[k], k}' /tmp/ty-check.log | sort -nr
 
-# 5665 unresolved-import
-# 4296 unresolved-attribute
-# 2354 unresolved-reference
-# 2336 missing-argument
-# 1058 invalid-method-override
-#  456 invalid-argument-type
-#  455 not-subscriptable
-#  392 unsupported-operator
-#  323 call-non-callable
-#  246 unknown-argument
-#  212 invalid-assignment
-#  179 not-iterable
-#  161 too-many-positional-arguments
-#  106 no-matching-overload
-#   89 invalid-attribute-override
-#   71 invalid-return-type
-#   29 inconsistent-mro
-#   17 invalid-type-form
-#   15 index-out-of-bounds
-#    9 parameter-already-assigned
-#    7 empty-body
-#    6 invalid-attribute-access
-#    4 invalid-type-arguments
-#    3 invalid-mutable-override
-#    2 invalid-super-argument
-#    1 type-assertion-failure
-#    1 invalid-total-ordering
-#    1 invalid-raise
-#    1 invalid-parameter-default
-#    1 invalid-overload
 
 "call-non-callable" = "ignore"
 "call-top-callable" = "ignore"
@@ -414,18 +339,11 @@ cypari2 = { url = "https://github.com/sagemath/cypari2/archive/3d7553e63d88ccafc
 "unused-type-ignore-comment" = "ignore"
 
 [tool.ruff]
-# https://docs.astral.sh/ruff/configuration
 
-# Python 3.13 is the minimum supported version
 target-version = "py313"
 
 exclude = [
-  # This directory is full of old autogenerated files.
-  # Linting it would just get in the way of adding stricter linter rules
-  # to our actual code.
   "src/doc/",
-  # This directory handles the build process,
-  # and some parts allow Python versions as old as 2.6, so we don't both linting.
   "build/",
 ]
 
@@ -434,52 +352,43 @@ quote-style = "preserve"
 
 [tool.ruff.lint]
 
-# Enable `from __future__ import annotations` imports
 future-annotations = true
 
-# Rules that we deliberately do not attempt to follow,  either because we
-# disagree with them or because following them is not currently practical.
 ignore = [
-  "E501", # Line too long - hard to avoid in doctests, and better handled by black.
+  "E501",
 
-  # Variable/function/class names I, O, l - common in math, and not an issue for most monospace fonts
   "E741",
   "E742",
   "E743",
 
-  "PLC2401", # Non-ASCII variables - we deliberately use Greek letters (albeit sparingly)
+  "PLC2401",
 
-  # The following rules are good in spirit but require some common sense, better enforced through code review.
-  "PLR09", # Rules about code complexity - better enforced through code review process.
-  "PLR1714", # Repeated equality comparison - too picky when only doing a couple comparisons.
-  "PLR2004", # Comparison to magic values - better enforced through code review process. 
-  "PLW1641", # __eq__ without __hash__ - implementations of equivalence classes may have a well-defined notion of equality without a well-defined canonical representation that can be used to compute a hash
+  "PLR09",
+  "PLR1714",
+  "PLR2004",
+  "PLW1641",
 
-  # Module level import not at top of file.
-  # ruff is not aware of our lazy_imports, we may be able to remove this ignore after adopting PEP 810
   "E402",
 
-  "T20", # Rules to prohibit print statements - there are valid uses of print statements in Sage
+  "T20",
 ]
 
 select = [
-  "C4", # flake8-comprehensions - https://docs.astral.sh/ruff/rules/#flake8-comprehensions-c4
-  "EXE", # flake8-executable - https://docs.astral.sh/ruff/rules/#flake8-executable-exe
-  "F", # pyflakes - https://docs.astral.sh/ruff/rules/#pyflakes-f
-  "FA", # flake8-future-annotations - https://docs.astral.sh/ruff/rules/#flake8-future-annotations-fa
-  "I", # isort - https://docs.astral.sh/ruff/rules/#isort-i
-  "TC", # flake8-type-checking - https://docs.astral.sh/ruff/rules/#flake8-type-checking-tc
-  "W", # pycodestyle warnings - https://docs.astral.sh/ruff/rules/#pycodestyle-e-w
-  "YTT", # flake8-2020 - https://docs.astral.sh/ruff/rules/#flake8-2020-ytt
+  "C4",
+  "EXE",
+  "F",
+  "FA",
+  "I",
+  "TC",
+  "W",
+  "YTT",
 
-  # flake8-pie - https://docs.astral.sh/ruff/rules/#flake8-pie-pie
   "PIE796",
   "PIE800",
   "PIE804",
   "PIE807",
   "PIE808",
 
-  # flake8-pyi - https://docs.astral.sh/ruff/rules/#flake8-pyi-pyi
   "PYI002",
   "PYI003",
   "PYI004",
@@ -519,7 +428,6 @@ select = [
   "PYI063",
   "PYI064",
 
-  # flake8-pytest-style - https://docs.astral.sh/ruff/rules/#flake8-pytest-style-pt
   "PT002",
   "PT003",
   "PT007",
@@ -541,7 +449,6 @@ select = [
   "PT030",
   "PT031",
 
-  # flake8-bugbear - https://docs.astral.sh/ruff/rules/#flake8-bugbear-b
   "B002",
   "B003",
   "B004",
@@ -568,20 +475,17 @@ select = [
   "B911",
   "B912",
 
-  # flake8-logging - https://docs.astral.sh/ruff/rules/#flake8-logging-log
   "LOG001",
   "LOG002",
   "LOG007",
   "LOG014",
 
-  # flake8-logging-format - https://docs.astral.sh/ruff/rules/#flake8-logging-format-g
   "G003",
   "G010",
   "G101",
   "G201",
   "G202",
 
-  # flake8-simplify - https://docs.astral.sh/ruff/rules/#flake8-simplify-sim
   "SIM107",
   "SIM112",
   "SIM116",
@@ -593,7 +497,6 @@ select = [
   "SIM905",
   "SIM911",
 
-  # ruff-specific rules - https://docs.astral.sh/ruff/rules/#ruff-specific-rules-ruf
   "RUF008",
   "RUF009",
   "RUF013",
@@ -626,12 +529,10 @@ select = [
   "RUF104",
   "RUF200",
 
-  # perflint - https://docs.astral.sh/ruff/rules/#perflint-perf
   "PERF101",
   "PERF102",
   "PERF403",
 
-  # pyupgrade - https://docs.astral.sh/ruff/rules/#pyupgrade-up
   "UP001",
   "UP003",
   "UP004",
@@ -668,7 +569,6 @@ select = [
   "UP049",
   "UP050",
 
-  # refurb - https://docs.astral.sh/ruff/rules/#refurb-furb
   "FURB105",
   "FURB157",
   "FURB161",
@@ -680,10 +580,6 @@ select = [
   "FURB181",
   "FURB188",
 
-  # pycodestyle errors - https://docs.astral.sh/ruff/rules/#error-e
-  # Ideally we would enable (almost) all of the E rules, but too
-  # many of these rules are in preview to trust that something won't change
-  # in ruff itself and cause us headaches.
   "E101",
   "E401",
   "E701",
@@ -699,7 +595,6 @@ select = [
   "E742",
   "E902",
 
-  # pydocstyle - https://docs.astral.sh/ruff/rules/#pydocstyle-d
   "D201",
   "D206",
   "D211",
@@ -707,10 +602,7 @@ select = [
   "D408",
   "D418",
 
-  # pylint - https://docs.astral.sh/ruff/rules/#pylint-pl
-  # Like with the E rules, this isn't stable enough yet to enable all of PL
 
-  # pylint convention - https://docs.astral.sh/ruff/rules/#convention-plc
   "PLC0105",
   "PLC0131",
   "PLC0132",
@@ -723,7 +615,6 @@ select = [
   "PLC2403",
   "PLC3002",
 
-  # pylint errors - https://docs.astral.sh/ruff/rules/#error-ple
   "PLE0100",
   "PLE0101",
   "PLE0115",
@@ -760,7 +651,6 @@ select = [
   "PLE2514",
   "PLE2515",
 
-  # pylint refactor - https://docs.astral.sh/ruff/rules/#refactor-plr
   "PLR0124",
   "PLR0133",
   "PLR0206",
@@ -775,7 +665,6 @@ select = [
   "PLR2044",
   "PLR5501",
 
-  # pylint warning - https://docs.astral.sh/ruff/rules/#warning-plw
   "PLW0120",
   "PLW0127",
   "PLW0128",
@@ -800,22 +689,21 @@ select = [
   "PLW2901",
   "PLW3301",
 
-  # flake8-return - https://docs.astral.sh/ruff/rules/#flake8-return-ret
   "RET505",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "all.py" = [
-  "F401", # Unused import - these files are by definition collections of imports.
+  "F401",
 ]
 "src/sage/**/*catalog.py" = [
-  "F401", # Unused import - catalog files are used for reexports
+  "F401",
 ]
 "src/sage/algebras/lie_conformal_algebras/examples.py" = [
-  "F401", # Unused import - reexports for convenience.
+  "F401",
 ]
 "src/sage/categories/basic.py" = [
-  "F401", # Unused import - this file is used to define basic categories that are imported at startup
+  "F401",
 ]
 
 
@@ -823,33 +711,10 @@ select = [
 ignore = ["E501", "E741"]
 
 [tool.uv]
-# Don't use build isolation for sage (it's incompatible with meson-python's editable install)
 no-build-isolation-package = ["sagemath"]
-# Strict editable installs expose a static source tree to Python and type checkers.
-# sagemath gets a persistent build directory: a meson project has no static
-# metadata, so every `uv lock` or `uv sync` that reads this project's metadata
-# builds it, and meson-python's default throwaway directory makes that a cold
-# Sage compile each time. It is `builddir`, the directory upstream CI passes to
-# meson-python, and research-environment-sync configures it with meson-python's
-# own setup arguments, so a lock after a sync finds the tree configured and
-# compiled.
 config-settings-package = { cypari2 = { setup-args = [
   "-Dpari_prefix=/sage/.venv",
 ] }, sagemath = { build-dir = "builddir" }, tree-sitter-sage = { editable_mode = "strict" } }
-# Build these packages from source instead of installing pre-built wheels.
-# python-flint's and pynormaliz's wheels vendor their own libflint, and Sage
-# loads the system one: two libflints in one process SIGSEGV (sage#25, sage#31).
-# python-flint 0.9's build docs accept FLINT 3.0-3.6
-# (pypi.org/project/python-flint/0.9.0), and the flint Sage uses is in that
-# range. pynormaliz 2.24 builds against the Normaliz the image installs into
-# the venv from the release Sage's package metadata pins (build/pkgs/normaliz,
-# NORMALIZ_LOCAL_DIR): Debian's 3.10.4 is older than pynormaliz's own source
-# accepts (NormalizModule.cpp: NMZ_RELEASE >= 31100).
-# pycddlib is here in the other direction: its distribution has no Linux wheel, and
-# what the image needs is the module built against the image's libcddgmp -- `cdd.gmp`
-# is the exact-rational backend sage-indefinite-port's facet-orbit route uses
-# (sage#34). Its setup.py builds `cdd` and `cdd.gmp` together, so a source build is
-# the GMP build, and pinning it here keeps it one when a wheel appears.
 no-binary-package = [
   "cypari2",
   "pplpy",
@@ -859,21 +724,16 @@ no-binary-package = [
   "python-flint",
 ]
 
-# sage-numerical-backends-coin ships only an sdist whose build requires
-# sagemath-objects 10.7, which does not compile on Python 3.14. uv builds it
-# just to read its metadata, so `uv lock` fails; state that metadata here.
 [[tool.uv.dependency-metadata]]
 name = "sage-numerical-backends-coin"
 requires-dist = ["sphinx"]
 version = "10.4"
 
-# jupymake ships only an sdist whose build runs polymake-config; uv builds it
-# just to read its metadata, so state that metadata here.
 [[tool.uv.dependency-metadata]]
 name = "jupymake"
 requires-dist = []
 version = "0.9"
-[[tool.uv.dependency-metadata]] # research declares sage-extensions by bare URL; its metadata is stated here so uv can resolve it without building research. Restated from research's pyproject at dbf178cf30 -- re-sync this list when that repository's dependencies change.
+[[tool.uv.dependency-metadata]]
 name = "dzack-research"
 requires-dist = [
   "haystack-ai>=2.31.0",
@@ -889,7 +749,7 @@ requires-dist = [
   "z3-solver>=4.16.0.0",
 ]
 version = "0.1.1"
-[[tool.uv.dependency-metadata]] # sage-indefinite-port states its sage-extensions requirement as a bare URL, matching the unpinned source above. The port's own metadata, stated here so uv can resolve it without building the port; the port is not resumed, and this entry stays until it is.
+[[tool.uv.dependency-metadata]]
 name = "sage-indefinite-port"
 requires-dist = [
   "PyNormaliz",

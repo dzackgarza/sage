@@ -39,8 +39,9 @@ def test_maxima() -> None:
 
 def test_admcycles() -> None:
     from admcycles import kappaclass
+    from sage.all import QQ
 
-    assert kappaclass(1, 1, 1).evaluate() == 1 / 24
+    assert kappaclass(1, 1, 1).evaluate() == QQ(1) / 24
 
 
 def test_r_packages() -> None:

@@ -40,6 +40,15 @@ wheels = [
 ]
 
 [[package]]
+name = "admcycles"
+version = "1.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c2/1b/d58b36ef1579d9a08ff3ad56c1be88b3c3c1ccf95ea1b1d9a376ba1d161c/admcycles-1.4.tar.gz", hash = "sha256:f60b95ec19408c27d85a4fe695130e20e0a7a6b61f8c6011cb80828772821ff6", size = 699232, upload-time = "2023-02-15T11:53:39.055Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/a7/cd62bc4a3a2fe9fe223c6a396fd155efa5bfbf5c468ba372aa3f7274b0b6/admcycles-1.4-py3-none-any.whl", hash = "sha256:273ca218a2ec2a7f87f5939989b681a5b42eb55b891630ffb2bdf227ca8eed73", size = 351079, upload-time = "2023-02-15T11:53:36.544Z" },
+]
+
+[[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -433,7 +442,7 @@ name = "build"
 version = "1.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "os_name == 'nt' and sys_platform != 'ios'" },
+    { name = "colorama", marker = "os_name == 'nt'" },
     { name = "packaging" },
     { name = "pyproject-hooks" },
 ]
@@ -868,6 +877,15 @@ wheels = [
 ]
 
 [[package]]
+name = "database-knotinfo"
+version = "2026.11.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8c/e5/91ddf0076bf0d9f7c7481c8dfcfe504bce6079e8dca646af48153c52fb23/database_knotinfo-2026.11.2.tar.gz", hash = "sha256:3c068cc0376ea14fee75e6fe1bbefd405e90a2a4ddff037a7592bf1d3ccf1d4d", size = 16827708, upload-time = "2026-11-02T01:22:17.451Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/db/4e62ca9f13d5cd1d53ef5cd2aaeda2d654f0d62d7cc2f66d8ca96a097fb6/database_knotinfo-2026.11.2-py3-none-any.whl", hash = "sha256:5a91e8b77d24fb7d90a4a7048074acb97ca81cde205873983344a64458ad88a3", size = 17396649, upload-time = "2026-11-02T01:22:14.91Z" },
+]
+
+[[package]]
 name = "datalayer-reactor"
 version = "1.3.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1251,6 +1269,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/89/45/abdddfb30303923b3abb01f21d2da114d582f2df299b71124687dac9b7c7/grayskull-3.2.0.tar.gz", hash = "sha256:467bb43a7de610fc8719e520c9e9049f597a28d9e72c0ff047127b5340569ddb", size = 1964572, upload-time = "2026-09-04T08:50:03.726Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/21/6c/35e9f816c3e69ba89165ceb6a7b34ec3a2765bf828624f46aeecfac32c18/grayskull-3.2.0-py3-none-any.whl", hash = "sha256:c454c3fbc38a9237ab978a6672c7d24bdb5bbf137cbad7d10ab8aaa310b60b37", size = 142005, upload-time = "2026-09-04T08:50:02.38Z" },
+]
+
+[[package]]
+name = "gurobipy"
+version = "13.0.3"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/80/e2/21e9dfd3a7a5e64c8163315fdfd20eabb89dc90d64ffc5cbd7ec71b8bead/gurobipy-13.0.3-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:46d572e1ef5e39dacfbba263a933cbe12ffa7568105b3e43ed8135347d86622e", size = 15843820, upload-time = "2026-08-25T06:37:46.599Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/5f/396c38ca5611ff491c040a4628c6c78df118eb4ca67432b3c8e2f1b68786/gurobipy-13.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c2e87d9fb5297fa260a62666a67f29d8be939027905cda353ca1b62047212e88", size = 14763205, upload-time = "2026-08-25T06:37:50.672Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/42/ca3db38119402016a07812a92b30696d0a4a82a2eaa0d554842681f150e9/gurobipy-13.0.3-cp314-cp314-manylinux_2_26_aarch64.whl", hash = "sha256:f70a0746a5405f7b0b3b69188a569621c228c90f6dffa26219e47b82dc8f4e89", size = 87137107, upload-time = "2026-08-25T06:38:09.419Z" },
+    { url = "https://files.pythonhosted.org/packages/28/30/0b05dd55aef8e0b035275e40cb553ba3a7efd26df02dc987e17c43a20ef1/gurobipy-13.0.3-cp314-cp314-win_amd64.whl", hash = "sha256:cfed66d8ca81098bb0671c5ba1b0b3af4cd7b4694e808d0fd3e4d26fdb9c73a6", size = 11187637, upload-time = "2026-08-25T06:39:12.341Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/8d/b14e6c61493e3cd3903f819b74622d47b180a321c3ff233b460282e2630b/gurobipy-13.0.3-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:6465a921eb81244f48ab12b260c15bed286013ecbcb91ca17c6e4c23eed08834", size = 16159390, upload-time = "2026-08-25T06:38:22.701Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/6d/41a3a32f7a5bdcef1e57b3a59290d391cb981afb44c300f44f5a25daa827/gurobipy-13.0.3-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b4b5d5ff343e6c8acc36984eb447ee854f293d342dad05efc54aac9e624887b2", size = 14757391, upload-time = "2026-08-25T06:38:33.683Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/ee/1c4779403d188493467e7432de9a253a5405caee70c4b1d2d84afbbcc801/gurobipy-13.0.3-cp314-cp314t-manylinux_2_26_aarch64.whl", hash = "sha256:8796eb01b354779a75fbf4cdb0c02962f2af176240311c33fb5fe38dd72226e9", size = 87128852, upload-time = "2026-08-25T06:39:04.987Z" },
+    { url = "https://files.pythonhosted.org/packages/25/7d/18faaa06e0a764cdeebdd1993d28a1b68f0a6ec634add75627d49baffd3d/gurobipy-13.0.3-cp314-cp314t-win_amd64.whl", hash = "sha256:ab286f94ef9673cd493b992c504d758ffb5e866f4a706decf47360a543eae720", size = 11629765, upload-time = "2026-08-25T06:39:09.241Z" },
 ]
 
 [[package]]
@@ -1961,7 +1994,7 @@ dependencies = [
     { name = "nbformat" },
     { name = "packaging" },
     { name = "prometheus-client" },
-    { name = "pywinpty", marker = "os_name == 'nt' and sys_platform != 'ios'" },
+    { name = "pywinpty", marker = "os_name == 'nt'" },
     { name = "pyzmq" },
     { name = "send2trash" },
     { name = "terminado" },
@@ -2018,7 +2051,7 @@ name = "jupyter-server-terminals"
 version = "0.5.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pywinpty", marker = "os_name == 'nt' and sys_platform != 'ios'" },
+    { name = "pywinpty", marker = "os_name == 'nt'" },
     { name = "terminado" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/f4/a7/bcd0a9b0cbba88986fe944aaaf91bfda603e5a50bda8ed15123f381a3b2f/jupyter_server_terminals-0.5.4.tar.gz", hash = "sha256:bbda128ed41d0be9020349f9f1f2a4ab9952a73ed5f5ac9f1419794761fb87f5", size = 31770, upload-time = "2026-01-14T16:53:20.213Z" }
@@ -2889,6 +2922,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/46/e4/dbbfb2a010c4db222
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bc/14/67f8aa798857f8cf686f515bf93d9bb877ce952ddc8efae0fa25b45ce0d6/opentelemetry_semantic_conventions-0.66b1-py3-none-any.whl", hash = "sha256:d4cddeb4315490b35213f55e2bdc9ac54bb1e4d318927475bed62b35545e581b", size = 206279, upload-time = "2026-10-06T17:32:56.103Z" },
 ]
+
+[[package]]
+name = "ore-algebra"
+version = "0.5"
+source = { git = "https://github.com/dzackgarza/ore_algebra?rev=cc9eca1dbaec5405161ff850d20b9f081c3be41b#cc9eca1dbaec5405161ff850d20b9f081c3be41b" }
 
 [[package]]
 name = "packaging"
@@ -4369,13 +4407,17 @@ lint = [
     { name = "ruff" },
 ]
 research-environment = [
+    { name = "admcycles" },
+    { name = "database-knotinfo" },
     { name = "dzack-research" },
+    { name = "gurobipy" },
     { name = "igraph" },
     { name = "jupymake" },
     { name = "jupyter-mcp-server" },
     { name = "latticedb" },
     { name = "lrcalc" },
     { name = "mypy" },
+    { name = "ore-algebra" },
     { name = "pycddlib" },
     { name = "pycosat" },
     { name = "pynormaliz" },
@@ -4496,13 +4538,17 @@ lint = [
     { name = "ruff" },
 ]
 research-environment = [
+    { name = "admcycles", specifier = "==1.4" },
+    { name = "database-knotinfo", specifier = "==2026.11.2" },
     { name = "dzack-research", git = "https://github.com/dzackgarza/research" },
+    { name = "gurobipy", specifier = "==13.0.3" },
     { name = "igraph" },
     { name = "jupymake" },
     { name = "jupyter-mcp-server", git = "https://github.com/dzackgarza/jupyter-mcp-server" },
     { name = "latticedb", git = "https://github.com/dzackgarza/lattice-database" },
     { name = "lrcalc", specifier = "~=2.1" },
     { name = "mypy" },
+    { name = "ore-algebra", git = "https://github.com/dzackgarza/ore_algebra?rev=cc9eca1dbaec5405161ff850d20b9f081c3be41b" },
     { name = "pycddlib", specifier = ">=3.0.2" },
     { name = "pycosat", specifier = ">=0.6.3" },
     { name = "pynormaliz", specifier = ">=2.18" },
@@ -4892,7 +4938,7 @@ version = "0.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ptyprocess", marker = "os_name != 'nt'" },
-    { name = "pywinpty", marker = "os_name == 'nt' and sys_platform != 'ios'" },
+    { name = "pywinpty", marker = "os_name == 'nt'" },
     { name = "tornado" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/8a/11/965c6fd8e5cc254f1fe142d547387da17a8ebfd75a3455f637c663fb38a0/terminado-0.18.1.tar.gz", hash = "sha256:de09f2c4b85de4765f7714688fff57d3e75bad1f909b589fde880460c753fd2e", size = 32701, upload-time = "2024-03-12T14:34:39.026Z" }
