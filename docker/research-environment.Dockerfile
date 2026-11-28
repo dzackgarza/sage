@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 
 FROM debian:trixie AS base
 
@@ -264,6 +263,7 @@ ARG RESEARCH_REVISIONS=
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
 RUN --mount=type=cache,target=/ccache just research-environment-lean \
  && rm -rf /root/.cache/mathlib
+RUN --mount=type=cache,target=/ccache just research-environment-math
 RUN --mount=type=cache,target=/ccache \
     just research-environment-pip-check && ccache --show-stats
 
