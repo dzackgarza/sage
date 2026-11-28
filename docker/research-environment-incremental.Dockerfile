@@ -54,8 +54,15 @@ RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
 ARG RESEARCH_REVISIONS=
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
-RUN --mount=type=cache,target=/ccache just research-environment-lean \
- && rm -rf /root/.cache/mathlib
+RUN --mount=type=cache,target=/ccache \
+    --mount=type=cache,target=/root/.cache/mathlib \
+    set -eu; \
+    if [ -z "$MATHLIB_REVISION" ]; then \
+        MATHLIB_REVISION="$(python3 -c 'import json; print(json.load(open("/opt/lean-image.json"))["revision"])')"; \
+    fi; \
+    export MATHLIB_REVISION; \
+    trap 'rm -rf /root/.cache/mathlib' EXIT; \
+    just research-environment-lean
 RUN --mount=type=cache,target=/ccache just research-environment-math
 RUN --mount=type=cache,target=/ccache \
     just research-environment-pip-check && ccache --show-stats
