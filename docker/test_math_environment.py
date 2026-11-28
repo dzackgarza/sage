@@ -167,6 +167,13 @@ def test_knotinfo() -> None:
     assert KnotInfo.K3_1.braid_index() == 2
 
 
+def test_polyhedral_common(tmp_path: Path) -> None:
+    graph = tmp_path / "triangle.adj"
+    graph.write_text("3\n2 1 2\n2 0 2\n2 0 1\n")
+    output = run("ComputeChromaticLowerBounds", str(graph))
+    assert "BestLowerBound=3" in output
+
+
 def test_gurobi() -> None:
     import gurobipy as gp
 
