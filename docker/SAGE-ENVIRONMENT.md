@@ -257,17 +257,15 @@ exactly one Lean project — `mathlib4` at the head of `leanprover-community/mat
 master — on the toolchain that revision pins, with its whole dependency closure
 built inside it and Mathlib's oleans taken from the official cache.
 
-The workflow reads the head when the build starts and passes it into the build
+Every build moves to that head, incremental builds included. The workflow reads the
+head when the build starts and passes it into the build
 (`MATHLIB_REVISION`), which makes it a build
 input: when the head has not moved, the steps that provision the project are a cache
 hit and the layer holding it is reused; when it has moved, they run and rebuild its
 closure. `docker/provision-lean-packages.sh` also compares the head with the record
 the image already carries, so a build that passes this way still writes nothing when
-the two agree. An incremental build without `MATHLIB_REVISION` retains the revision
-recorded by its base image instead of moving to the head. Its temporary Mathlib
-archives use a cache mount outside the image layers and are removed on exit.
-Provisioning installs the toolchain that revision pins as elan's default, and records
-the revision and the toolchain in `/opt/lean-image.json`:
+the two agree. Provisioning installs the toolchain that revision pins as elan's
+default, and records the revision and the toolchain in `/opt/lean-image.json`:
 
 ```json
 {
