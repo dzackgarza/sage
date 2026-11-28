@@ -17,6 +17,7 @@ export SAGE_SHARE=/sage/.venv/share
 export SAGE_BUILD_DIR=/tmp
 export SAGE_SPKG_SCRIPTS=/tmp
 export SAGE_DESTDIR=
+export SAGE_SUDO=
 export SAGE_SPKG_INSTALL_DOCS=no
 export SAGE_FAT_BINARY=no
 export MTXLIB=/sage/.venv/share/meataxe
@@ -42,9 +43,9 @@ install_sage_package() {
     if [[ -n "$upstream_url" ]]; then
         source=${upstream_url//VERSION/$version}
     else
-        source=$tarball
+        source=${tarball//VERSION/$version}
     fi
-    archive=/tmp/$tarball
+    archive=/tmp/${tarball//VERSION/$version}
     (
         cd "$package_dir"
         /sage/build/bin/sage-download-file --allow-upstream "$source" "$archive"
@@ -55,7 +56,7 @@ install_sage_package() {
     tar -xf "$archive" -C "$source_dir" --strip-components=1
     export PKG_NAME=$name
     (
-        cd "$source_dir"
+        cd "$build_dir"
         source "$package_dir/spkg-install.in"
     )
     rm -rf "$build_dir" "$archive"
