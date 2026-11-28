@@ -23,7 +23,7 @@ record_field() {
 
 olean="${project}/.lake/build/lib/lean/Mathlib.olean"
 
-image_revision="${MATHLIB_REVISION:?MATHLIB_REVISION is required}"
+image_revision="$(git ls-remote "${repository}" refs/heads/master | awk 'NR == 1 { print $1 }')"
 case "${image_revision}" in
     *[!0-9a-f]* | '' | ????????????????????????????????????????[0-9a-f]*)
         printf 'error: %s is not a revision; the image cannot choose a Mathlib\n' \

@@ -231,21 +231,21 @@ python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --env MATHLIB_PROJECT=/opt/mathlib \
   --env MATHLIB_RECORD=/opt/lean-image.json \
   --env MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
-  --env MATHLIB_REVISION="$(git ls-remote https://github.com/leanprover-community/mathlib4 refs/heads/master | awk 'NR == 1 { print $1 }')" \
+
   --env PYTHON=python3 \
   -- /bin/bash /opt/provision-lean-packages.sh /repos
 ```
 
-The required `MATHLIB_REVISION` names the head resolved for this run. The script moves
-the shared Lean project to that revision, rebuilds its closure only if it moved, links
-each checkout's Mathlib pins to it, and stops unless Mathlib builds. No Mathlib
-revision is cloned twice. In each checkout it writes `lake-manifest.json` and
+The script resolves the head of mathlib4 master directly and moves the shared Lean
+project to that revision. It rebuilds the closure only if it moved, links each
+checkout's Mathlib pins to it, and stops unless Mathlib builds. No Mathlib revision
+is cloned twice. In each checkout it writes `lake-manifest.json` and
 `lean-toolchain`, and the links of its packages directory.
 
 `docker/provision-lean-packages.sh REPOSITORIES_ROOT [--dry-run]` requires
-`MATHLIB_REVISION`, `MATHLIB_PROJECT`, `MATHLIB_RECORD`, `MATHLIB_REPOSITORY`,
-`PYTHON`, and `ELAN_HOME`. The image build supplies every one of them. The script
-prepends `/opt/elan/bin` to `PATH`. When the head moved, the script removes the whole `.lake` of the
+`MATHLIB_PROJECT`, `MATHLIB_RECORD`, `MATHLIB_REPOSITORY`, `PYTHON`, and `ELAN_HOME`.
+The image build supplies every one of them. The script resolves the current head
+itself and prepends `/opt/elan/bin` to `PATH`. When the head moved, it removes the whole `.lake` of the
 project, because a Lean release refuses the oleans of another release, and builds
 the new closure one time. It builds each git package of the manifest by name, also
 a package that `Mathlib` does not import (`Cli`), so that each package has a build
@@ -256,15 +256,11 @@ exactly one Lean project — `mathlib4` at the head of `leanprover-community/mat
 master — on the toolchain that revision pins, with its whole dependency closure
 built inside it and Mathlib's oleans taken from the official cache.
 
-Every build moves to that head, incremental builds included. The workflow reads the
-head when the build starts and passes it into the build
-(`MATHLIB_REVISION`), which makes it a build
-input: when the head has not moved, the steps that provision the project are a cache
-hit and the layer holding it is reused; when it has moved, they run and rebuild its
-closure. `docker/provision-lean-packages.sh` also compares the head with the record
-the image already carries, so a build that passes this way still writes nothing when
-the two agree. Provisioning installs the toolchain that revision pins as elan's
-default, and records the revision and the toolchain in `/opt/lean-image.json`:
+The selector and provisioning resolve the current head directly. A moved head selects
+a full build so the old closure cannot remain underneath the new one. When the head
+has not moved, provisioning reuses the built project. Provisioning installs the
+toolchain that revision pins as elan's default, and records the revision and the
+toolchain in `/opt/lean-image.json`:
 
 ```json
 {
@@ -318,8 +314,7 @@ python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
 ```
 
 An unpacked image reaches the same state by running the same script; `--dry-run`
-prints what it would do without touching anything. This call passes the revision the
-image already carries so the check does not request an update:
+resolves the current head and reports whether the shared project would move:
 
 ```sh
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
@@ -328,7 +323,7 @@ python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --env MATHLIB_PROJECT=/opt/mathlib \
   --env MATHLIB_RECORD=/opt/lean-image.json \
   --env MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
-  --env MATHLIB_REVISION="$(cat ~/sage-image/rootfs/opt/lean-image.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')" \
+
   --env PYTHON=python3 \
   -- /bin/bash /opt/provision-lean-packages.sh /repos --dry-run
 ```

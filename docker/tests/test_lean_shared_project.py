@@ -151,10 +151,8 @@ class Image:
     def run(
         self,
         *arguments: str,
-        revision: str | None = None,
         path: str = "/usr/bin:/bin:/usr/local/bin",
     ) -> subprocess.CompletedProcess:
-        """The script as the image build runs it: this build's resolved head passed in."""
         return subprocess.run(
             ["bash", str(SCRIPT), str(self.repos), *arguments],
             capture_output=True,
@@ -162,10 +160,9 @@ class Image:
             check=False,
             env={
                 "PATH": path,
-                "MATHLIB_REVISION": revision if revision is not None else self.revision,
                 "MATHLIB_PROJECT": str(self.project),
                 "MATHLIB_RECORD": str(self.record),
-                "MATHLIB_REPOSITORY": "https://example.invalid/mathlib4",
+                "MATHLIB_REPOSITORY": f"file://{self.project}",
                 "ELAN_HOME": str(self.root / "opt" / "elan"),
                 "PYTHON": "python3",
             },
@@ -211,10 +208,9 @@ def test_the_record_and_the_head_that_the_image_carries_are_still_the_gate(image
         check=False,
         env={
             "PATH": f"{bin}:/usr/bin:/bin",
-            "MATHLIB_REVISION": image.revision,
             "MATHLIB_PROJECT": str(image.project),
             "MATHLIB_RECORD": str(image.record),
-            "MATHLIB_REPOSITORY": "https://example.invalid/mathlib4",
+            "MATHLIB_REPOSITORY": f"file://{image.project}",
             "ELAN_HOME": str(image.root / "opt" / "elan"),
             "PYTHON": "python3",
         },
@@ -225,16 +221,6 @@ def test_the_record_and_the_head_that_the_image_carries_are_still_the_gate(image
         f"resolving {repository} at the revisions of the shared project"
         in result.stdout
     )
-
-
-def test_a_project_at_another_revision_is_a_failed_image_not_a_warning(image):
-    """The record names one revision, the tree is at another: a broken image."""
-    image.checkout("lean-categories", {"mathlib": image.revision})
-    moved = commit(image.project, "moved")
-    result = image.run(revision=image.revision)
-    assert moved != image.revision
-    assert result.returncode == 1
-    assert "does not carry one built project" in result.stderr, result.stderr
 
 
 def test_a_project_without_its_olean_is_a_failed_image(image):

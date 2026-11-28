@@ -74,6 +74,17 @@ class Fixture:
             encoding="utf-8",
         )
         stub.chmod(0o755)
+        stub = self.stubs / "git"
+        stub.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "if sys.argv[1:] == ['ls-remote', 'https://github.com/leanprover-community/mathlib4', 'refs/heads/master']:\n"
+            "    print(os.environ['MATHLIB_TEST_HEAD'] + '\\trefs/heads/master')\n"
+            "else:\n"
+            "    os.execv('/usr/bin/git', ['git', *sys.argv[1:]])\n",
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
 
     def image(
         self,
@@ -117,7 +128,7 @@ class Fixture:
                 "PATH": f"{self.stubs}:/usr/bin:/bin",
                 "HOME": str(self.root),
                 "BASE_IMAGE": "ghcr.io/example/sage:develop",
-                "MATHLIB_REVISION": mathlib,
+                "MATHLIB_TEST_HEAD": mathlib,
                 "IS_SPINOR": is_spinor,
                 "SOURCE": str(self.source),
                 "GITHUB_OUTPUT": str(output),

@@ -129,19 +129,15 @@ class Install:
         path.chmod(0o755)
 
     def run(self) -> subprocess.CompletedProcess:
-        return self.run_with_revisions(f"sage-extensions={self.head}")
-
-    def run_with_revisions(self, revisions: str) -> subprocess.CompletedProcess:
-        """The script with the heads the workflow resolved, passed as the build argument."""
         environment = dict(os.environ)
         environment.update(
             {
                 "PATH": f"{self.bin}:{environment['PATH']}",
                 "SAGE_ROOT": str(self.sage),
                 "REPOSITORIES_ROOT": str(self.repos),
-                "RESEARCH_REVISIONS": revisions,
             }
         )
+
         return subprocess.run(
             ["bash", str(SCRIPT)],
             capture_output=True,
@@ -165,49 +161,6 @@ def test_the_install_step_checks_out_the_current_head(install: Install):
         result.stdout + result.stderr
     )
     assert git(checkout, "rev-parse", "HEAD") != install.locked
-
-
-def test_the_head_check_passes_after_checkout_on_a_fresh_root(install: Install):
-    """The checkout holds the resolved commit on a fresh root, and the check passes.
-
-    On a fresh root the checkouts do not exist before the install runs, so the
-    check must run after the checkout loop (sage#24's defect 1). The script
-    checks out the head the workflow resolved, so the check passes; a pair
-    naming a commit the origin does not carry fails the build when the
-    by-name fetch cannot bring it down.
-    """
-    result = install.run_with_revisions(f"sage-extensions={install.head}")
-    assert result.returncode == 0, result.stderr
-    absent = "f" * 40
-    missing = install.run_with_revisions(f"sage-extensions={absent}")
-    assert missing.returncode != 0
-
-
-def test_the_install_checks_out_the_commit_the_workflow_resolved_when_origin_moved(
-    install: Install,
-):
-    """A push to main during the build does not change what the build installs (sage#28).
-
-    The workflow resolves each repository's main head when the build starts and
-    passes it in RESEARCH_REVISIONS; the script runs after the Sage build, by
-    which time the remote may have moved. The old code checked out
-    origin/<main> -- a second read of the remote -- and the head check then
-    failed on every build whose remote moved. The install now checks out the
-    commit the workflow resolved: the origin's newer head is fetched but not
-    installed, and the build publishes.
-    """
-    result = install.run_with_revisions(f"sage-extensions={install.locked}")
-    assert result.returncode == 0, result.stderr
-    checkout = install.repos / "sage-extensions"
-    assert git(checkout, "rev-parse", "HEAD") == install.locked, (
-        result.stdout + result.stderr
-    )
-    branch = git(
-        checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"
-    ).removeprefix("origin/")
-    assert git(checkout, "rev-parse", f"origin/{branch}") == install.head
-    revisions = (install.sage / ".research-revisions").read_text(encoding="utf-8")
-    assert f"sage-extensions {install.locked}" in revisions, revisions
 
 
 def test_the_image_records_the_commit_of_each_repository_it_installed(install: Install):

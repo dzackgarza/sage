@@ -2,7 +2,7 @@
 set -euo pipefail
 
 base_image="${BASE_IMAGE:?BASE_IMAGE is required}"
-mathlib_revision="${MATHLIB_REVISION:?MATHLIB_REVISION is required}"
+mathlib_revision="$(git ls-remote https://github.com/leanprover-community/mathlib4 refs/heads/master | awk 'NR == 1 { print $1 }')"
 source_dir="${SOURCE:?SOURCE is required}"
 output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
@@ -27,6 +27,11 @@ is_revision() {
     esac
     [ "${#1}" -eq 40 ]
 }
+
+if ! is_revision "${mathlib_revision}"; then
+    printf 'mathlib4 master did not report a revision: %s\n' "${mathlib_revision}" >&2
+    exit 1
+fi
 
 base_mathlib="$(label dev.dzackgarza.mathlib.revision)"
 if ! is_revision "${base_mathlib}"; then

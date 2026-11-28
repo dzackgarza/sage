@@ -29,16 +29,7 @@ mkdir -p "${repositories_root}"
 revisions="${sage_root}/.research-revisions"
 : > "${revisions}"
 editable=()
-research_revisions="${RESEARCH_REVISIONS:?RESEARCH_REVISIONS is required}"
-resolved_of() {
-    local pair
-    for pair in ${research_revisions}; do
-        case "${pair}" in
-            "${1}="*) printf '%s\n' "${pair#*=}"; return 0 ;;
-        esac
-    done
-    return 1
-}
+
 while read -r url; do
     case "${url}" in ''|'#'*) continue ;; esac
     name="${url##*/}"
@@ -51,7 +42,7 @@ while read -r url; do
     fi
     branch="$(git -C "${checkout}" symbolic-ref --short refs/remotes/origin/HEAD)"
     branch="${branch#origin/}"
-    commit="$(resolved_of "${name}")"
+    commit="origin/${branch}"
     if ! git -C "${checkout}" cat-file -e "${commit}^{commit}" 2>/dev/null; then
         git -C "${checkout}" fetch --quiet origin "${commit}"
     fi
@@ -79,19 +70,6 @@ while read -r url; do
     fi
 done < "${sage_root}/docker/research-repositories.txt"
 
-if [ -n "${research_revisions}" ]; then
-    for pair in ${research_revisions}; do
-        name="${pair%%=*}"
-        expected="${pair#*=}"
-        checkout="${repositories_root}/${name}"
-        found="$(git -C "${checkout}" rev-parse HEAD)"
-        if [ "${found}" != "${expected}" ]; then
-            printf 'error: %s is at %s, not the %s this build resolved: the install did not check out the commit the workflow resolved\n' \
-                "${checkout}" "${found}" "${expected}" >&2
-            exit 1
-        fi
-    done
-fi
 
 cd "${sage_root}"
 uv pip install --python "${sage_python}" --no-deps "${editable[@]}"
