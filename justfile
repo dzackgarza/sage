@@ -7,7 +7,7 @@ research-environment-venv:
     #!/usr/bin/env bash
     set -euo pipefail
     sage_root="{{justfile_directory()}}"
-    sage_python_version="${SAGE_PYTHON_VERSION:-3.14}"
+    sage_python_version="3.14"
 
     cd "${sage_root}"
     reinstall=()
@@ -54,6 +54,8 @@ research-environment-repositories:
     sage_root="{{justfile_directory()}}"
 
     cd "${sage_root}"
+    export SAGE_ROOT="${sage_root}"
+    export REPOSITORIES_ROOT=/repos
     docker/install-research-repositories.sh
 
 research-environment-lean:
@@ -62,7 +64,12 @@ research-environment-lean:
     sage_root="{{justfile_directory()}}"
 
     cd "${sage_root}"
-    PYTHON="${sage_root}/.venv/bin/python" "${sage_root}/docker/provision-lean-packages.sh" /repos
+    export ELAN_HOME=/opt/elan
+    export MATHLIB_PROJECT=/opt/mathlib
+    export MATHLIB_RECORD=/opt/lean-image.json
+    export MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4
+    export PYTHON="${sage_root}/.venv/bin/python"
+    "${sage_root}/docker/provision-lean-packages.sh" /repos
 
 research-environment-math:
     bash docker/provision-math-packages.sh

@@ -1,6 +1,5 @@
 
-ARG BASE_IMAGE
-FROM ${BASE_IMAGE} AS environment
+FROM ghcr.io/dzackgarza/sage:develop AS environment
 
 ENV JULIA_CPU_TARGET=generic
 ENV PKG_CONFIG_PATH=/sage/.venv/lib/pkgconfig
@@ -46,13 +45,13 @@ RUN purged="$(dpkg-query -W -f='${Package} ${Status}\n' 'gap*' 'libgap*' 2>/dev/
 COPY --chmod=0755 docker/gap-launcher.sh /usr/local/bin/gap
 COPY --chmod=0755 docker/gap-launcher.sh /usr/bin/gap
 
-ARG MATHLIB_REVISION=
+ARG MATHLIB_REVISION
 RUN --mount=type=cache,target=/ccache \
-    echo "mathlib head for this build: ${MATHLIB_REVISION:-read by the provisioning script}" \
+    echo "mathlib head for this build: ${MATHLIB_REVISION}" \
  && just research-environment-venv
 RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
-ARG RESEARCH_REVISIONS=
+ARG RESEARCH_REVISIONS
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
 RUN --mount=type=cache,target=/ccache just research-environment-lean \
  && rm -rf /root/.cache/mathlib

@@ -129,22 +129,7 @@ class Install:
         path.chmod(0o755)
 
     def run(self) -> subprocess.CompletedProcess:
-        """The script as the image build runs it, over the fixture tree."""
-        environment = dict(os.environ)
-        environment.update(
-            {
-                "PATH": f"{self.bin}:{environment['PATH']}",
-                "SAGE_ROOT": str(self.sage),
-                "REPOSITORIES_ROOT": str(self.repos),
-            }
-        )
-        return subprocess.run(
-            ["bash", str(SCRIPT)],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=environment,
-        )
+        return self.run_with_revisions(f"sage-extensions={self.head}")
 
     def run_with_revisions(self, revisions: str) -> subprocess.CompletedProcess:
         """The script with the heads the workflow resolved, passed as the build argument."""
@@ -223,25 +208,6 @@ def test_the_install_checks_out_the_commit_the_workflow_resolved_when_origin_mov
     assert git(checkout, "rev-parse", f"origin/{branch}") == install.head
     revisions = (install.sage / ".research-revisions").read_text(encoding="utf-8")
     assert f"sage-extensions {install.locked}" in revisions, revisions
-
-
-def test_a_local_build_resolves_the_head_once_and_installs_that_one_value(
-    install: Install,
-):
-    """With no RESEARCH_REVISIONS, the script reads each head once and installs it (sage#28).
-
-    A local build has no workflow to resolve the heads first, so the script
-    resolves each repository's head itself -- one read, one value, used for
-    both the checkout and the record.
-    """
-    result = install.run()
-    assert result.returncode == 0, result.stderr
-    checkout = install.repos / "sage-extensions"
-    assert git(checkout, "rev-parse", "HEAD") == install.head, (
-        result.stdout + result.stderr
-    )
-    revisions = (install.sage / ".research-revisions").read_text(encoding="utf-8")
-    assert f"sage-extensions {install.head}" in revisions, revisions
 
 
 def test_the_image_records_the_commit_of_each_repository_it_installed(install: Install):

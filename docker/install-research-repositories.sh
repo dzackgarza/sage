@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-sage_root="${SAGE_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-repositories_root="${REPOSITORIES_ROOT:-/repos}"
+sage_root="${SAGE_ROOT:?SAGE_ROOT is required}"
+repositories_root="${REPOSITORIES_ROOT:?REPOSITORIES_ROOT is required}"
 sage_python="${sage_root}/.venv/bin/python"
 sage_gap="${sage_root}/.venv/bin/gap"
 
@@ -29,7 +29,7 @@ mkdir -p "${repositories_root}"
 revisions="${sage_root}/.research-revisions"
 : > "${revisions}"
 editable=()
-research_revisions="${RESEARCH_REVISIONS:-}"
+research_revisions="${RESEARCH_REVISIONS:?RESEARCH_REVISIONS is required}"
 resolved_of() {
     local pair
     for pair in ${research_revisions}; do
@@ -51,7 +51,7 @@ while read -r url; do
     fi
     branch="$(git -C "${checkout}" symbolic-ref --short refs/remotes/origin/HEAD)"
     branch="${branch#origin/}"
-    commit="$(resolved_of "${name}")" || commit="origin/${branch}"
+    commit="$(resolved_of "${name}")"
     if ! git -C "${checkout}" cat-file -e "${commit}^{commit}" 2>/dev/null; then
         git -C "${checkout}" fetch --quiet origin "${commit}"
     fi
@@ -84,10 +84,10 @@ if [ -n "${research_revisions}" ]; then
         name="${pair%%=*}"
         expected="${pair#*=}"
         checkout="${repositories_root}/${name}"
-        found="$(git -C "${checkout}" rev-parse HEAD 2>/dev/null || true)"
+        found="$(git -C "${checkout}" rev-parse HEAD)"
         if [ "${found}" != "${expected}" ]; then
             printf 'error: %s is at %s, not the %s this build resolved: the install did not check out the commit the workflow resolved\n' \
-                "${checkout}" "${found:-no revision}" "${expected}" >&2
+                "${checkout}" "${found}" "${expected}" >&2
             exit 1
         fi
     done

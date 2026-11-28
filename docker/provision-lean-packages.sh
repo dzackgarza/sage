@@ -1,52 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repositories_root="${1:-${REPOSITORIES_ROOT:-/repos}}"
+repositories_root="${1:?usage: provision-lean-packages.sh REPOSITORIES_ROOT [--dry-run]}"
 case "${2:-}" in
     --dry-run) dry_run=1 ;;
     '') dry_run=0 ;;
     *) printf 'usage: %s [REPOSITORIES_ROOT] [--dry-run]\n' "$0" >&2; exit 2 ;;
 esac
-project="${MATHLIB_PROJECT:-/opt/mathlib}"
-record="${MATHLIB_RECORD:-/opt/lean-image.json}"
-repository="${MATHLIB_REPOSITORY:-https://github.com/leanprover-community/mathlib4}"
-python_bin="${PYTHON:-python3}"
+project="${MATHLIB_PROJECT:?MATHLIB_PROJECT is required}"
+record="${MATHLIB_RECORD:?MATHLIB_RECORD is required}"
+repository="${MATHLIB_REPOSITORY:?MATHLIB_REPOSITORY is required}"
+python_bin="${PYTHON:?PYTHON is required}"
+export ELAN_HOME="${ELAN_HOME:?ELAN_HOME is required}"
+export PATH="/opt/elan/bin:${PATH}"
 
-if ! command -v elan > /dev/null 2>&1 && [ -x /opt/elan/bin/elan ]; then
-    PATH="/opt/elan/bin:${PATH}"
-    export PATH
-fi
-if [ -z "${ELAN_HOME:-}" ] && [ -d /opt/elan ]; then
-    ELAN_HOME=/opt/elan
-    export ELAN_HOME
-fi
-
-git_head() { git -C "$1" rev-parse --verify --quiet HEAD 2>/dev/null || true; }
-
-resolve_head() {
-    local head
-    head="$(git ls-remote "${repository}" refs/heads/master | awk 'NR == 1 { print $1 }')"
-    if [ -z "${head}" ]; then
-        head="$(git ls-remote "${repository}" HEAD | awk 'NR == 1 { print $1 }')"
-    fi
-    printf '%s\n' "${head}"
-}
+git_head() { git -C "$1" rev-parse --verify --quiet HEAD; }
 
 record_field() {
-    "${python_bin}" -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' \
+    "${python_bin}" -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' \
         "${record}" "$1"
 }
 
 olean="${project}/.lake/build/lib/lean/Mathlib.olean"
 
-image_revision="${MATHLIB_REVISION:-}"
-if [ -z "${image_revision}" ]; then
-    image_revision="$(resolve_head)"
-fi
+image_revision="${MATHLIB_REVISION:?MATHLIB_REVISION is required}"
 case "${image_revision}" in
     *[!0-9a-f]* | '' | ????????????????????????????????????????[0-9a-f]*)
         printf 'error: %s is not a revision; the image cannot choose a Mathlib\n' \
-            "${image_revision:-<empty>}" >&2
+            "${image_revision}" >&2
         exit 1
         ;;
 esac
@@ -68,7 +49,7 @@ project_head="$(git_head "${project}")"
 if [ "${recorded_revision}" = "${image_revision}" ]; then
     if [ "${project_head}" != "${image_revision}" ]; then
         printf 'error: %s is at %s, not the %s its record names; the image does not carry one built project\n' \
-            "${project}" "${project_head:-no revision}" "${image_revision}" >&2
+            "${project}" "${project_head}" "${image_revision}" >&2
         exit 1
     fi
     if [ ! -f "${olean}" ]; then
@@ -101,9 +82,7 @@ else
     fi
     git -C "${project}" remote add origin "${repository}" 2>/dev/null \
         || git -C "${project}" remote set-url origin "${repository}"
-    git -C "${project}" fetch --quiet --depth 1 origin "${image_revision}" \
-        || git -C "${project}" fetch --quiet origin "${image_revision}" \
-        || git -C "${project}" fetch --quiet --depth 1 origin HEAD
+    git -C "${project}" fetch --quiet --depth 1 origin "${image_revision}"
     git -C "${project}" checkout --quiet --force "${image_revision}"
     if [ "$(git_head "${project}")" != "${image_revision}" ]; then
         printf 'error: %s is at %s after the checkout, not %s\n' \
@@ -255,7 +234,7 @@ while IFS=$'\t' read -r kind message; do
     printf 'note: %s\n' "${message}"
 done <<< "${plan}"
 
-resolved_count="$(grep -c '^RESOLVE' <<<"${plan}" || true)"
+resolved_count="$(awk '$1 == "RESOLVE" { count++ } END { print count + 0 }' <<<"${plan}")"
 printf 'the shared project at %s (mathlib %s): %s checkout(s) resolved at its revisions\n' \
     "${project}" "${image_revision}" "${resolved_count}"
 exit "${problems}"

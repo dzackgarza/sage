@@ -251,15 +251,15 @@ RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-ini
     | sh -s -- -y --no-modify-path --default-toolchain none \
  && elan --version
 
-ARG MATHLIB_REVISION=
+ARG MATHLIB_REVISION
 
 RUN --mount=type=cache,target=/ccache \
-    echo "mathlib head for this build: ${MATHLIB_REVISION:-read by the provisioning script}" \
+    echo "mathlib head for this build: ${MATHLIB_REVISION}" \
  && just research-environment-venv
 RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
 
-ARG RESEARCH_REVISIONS=
+ARG RESEARCH_REVISIONS
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
 RUN --mount=type=cache,target=/ccache just research-environment-lean \
  && rm -rf /root/.cache/mathlib

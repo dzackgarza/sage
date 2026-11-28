@@ -228,25 +228,24 @@ being rebuilt, by running the repair the image build runs:
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --bind docker/provision-lean-packages.sh:/opt/provision-lean-packages.sh \
   --env ELAN_HOME=/opt/elan \
+  --env MATHLIB_PROJECT=/opt/mathlib \
+  --env MATHLIB_RECORD=/opt/lean-image.json \
+  --env MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
+  --env MATHLIB_REVISION="$(git ls-remote https://github.com/leanprover-community/mathlib4 refs/heads/master | awk 'NR == 1 { print $1 }')" \
+  --env PYTHON=python3 \
   -- /bin/bash /opt/provision-lean-packages.sh /repos
 ```
 
-`ELAN_HOME` is the only environment it needs beyond the runner's `PATH`, and it
-speaks for itself in the working directory: it walks `/repos` itself. It moves the
-shared Lean project to the head of mathlib4 master — as a build does — or keeps the
-revision `MATHLIB_REVISION` names, rebuilds its closure only if it moved, links each
-checkout's Mathlib pins to it, and stops unless Mathlib builds. No Mathlib revision
-is cloned twice. In each checkout it writes `lake-manifest.json` and
+The required `MATHLIB_REVISION` names the head resolved for this run. The script moves
+the shared Lean project to that revision, rebuilds its closure only if it moved, links
+each checkout's Mathlib pins to it, and stops unless Mathlib builds. No Mathlib
+revision is cloned twice. In each checkout it writes `lake-manifest.json` and
 `lean-toolchain`, and the links of its packages directory.
 
-`docker/provision-lean-packages.sh [REPOSITORIES_ROOT] [--dry-run]` reads these
-variables: `MATHLIB_REVISION` (the head that the build resolved; without it the
-script reads the head of master), `MATHLIB_PROJECT` (default `/opt/mathlib`),
-`MATHLIB_RECORD` (default `/opt/lean-image.json`), `MATHLIB_REPOSITORY` (default
-`https://github.com/leanprover-community/mathlib4`) and `PYTHON` (default
-`python3`). Without `elan` on `PATH` or `ELAN_HOME` set, it uses `/opt/elan`, so a
-runner that does not apply the environment of the image (PRoot, a bare exec) finds
-the toolchains. When the head moved, the script removes the whole `.lake` of the
+`docker/provision-lean-packages.sh REPOSITORIES_ROOT [--dry-run]` requires
+`MATHLIB_REVISION`, `MATHLIB_PROJECT`, `MATHLIB_RECORD`, `MATHLIB_REPOSITORY`,
+`PYTHON`, and `ELAN_HOME`. The image build supplies every one of them. The script
+prepends `/opt/elan/bin` to `PATH`. When the head moved, the script removes the whole `.lake` of the
 project, because a Lean release refuses the oleans of another release, and builds
 the new closure one time. It builds each git package of the manifest by name, also
 a package that `Mathlib` does not import (`Cli`), so that each package has a build
@@ -319,15 +318,18 @@ python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
 ```
 
 An unpacked image reaches the same state by running the same script; `--dry-run`
-prints what it would do without touching anything. Pass the revision the image
-already carries to keep it where it is — without it the script moves the image to the
-head of master, as a build does:
+prints what it would do without touching anything. This call passes the revision the
+image already carries so the check does not request an update:
 
 ```sh
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --bind docker/provision-lean-packages.sh:/opt/provision-lean-packages.sh \
   --env ELAN_HOME=/opt/elan \
+  --env MATHLIB_PROJECT=/opt/mathlib \
+  --env MATHLIB_RECORD=/opt/lean-image.json \
+  --env MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
   --env MATHLIB_REVISION="$(cat ~/sage-image/rootfs/opt/lean-image.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')" \
+  --env PYTHON=python3 \
   -- /bin/bash /opt/provision-lean-packages.sh /repos --dry-run
 ```
 

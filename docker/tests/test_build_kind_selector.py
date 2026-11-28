@@ -30,7 +30,9 @@ MATHLIB_MOVED = "b" * 40
 def git(directory: Path, *arguments: str) -> str:
     return subprocess.run(
         ["git", "-C", str(directory), *arguments],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
 
 
@@ -45,20 +47,12 @@ class Fixture:
         (self.source / "README").write_text("base\n", encoding="utf-8")
         git(self.source, "add", "-A")
         git(self.source, "commit", "--quiet", "-m", "base")
-        # The base image's revision is what the diff is taken against, and the
-        # selector fetches it, so it has to exist in the checkout by name.
         self.base = git(self.source, "rev-parse", "HEAD")
-        # actions/checkout gives the job an origin; the selector fetches the base
-        # image's revision from it.
         git(self.source, "remote", "add", "origin", str(self.source))
         self.labels = {}
         self.stubs = root / "stubs"
         self.stubs.mkdir()
         self.calls = root / "docker-calls.txt"
-        # `docker buildx imagetools inspect IMAGE --format '{{ index .Image.Config
-        # .Labels "name" }}'` prints that label, or `<no value>` when the image does
-        # not carry it -- which is what the real one does, and what the selector has
-        # to survive.
         stub = self.stubs / "docker"
         stub.write_text(
             "#!/usr/bin/env python3\n"
@@ -81,8 +75,12 @@ class Fixture:
         )
         stub.chmod(0o755)
 
-    def image(self, mathlib: str | None, revision: str | None = "BASE",
-              layers: tuple[str, ...] = ("tar+zstd",)) -> None:
+    def image(
+        self,
+        mathlib: str | None,
+        revision: str | None = "BASE",
+        layers: tuple[str, ...] = ("tar+zstd",),
+    ) -> None:
         """The base image's labels. `revision="BASE"` is this fixture's own base."""
         if revision == "BASE":
             revision = self.base
@@ -104,13 +102,17 @@ class Fixture:
         git(self.source, "add", "-A")
         git(self.source, "commit", "--quiet", "-m", f"touch {path}")
 
-    def select(self, mathlib: str = MATHLIB, is_spinor: str = "false") -> subprocess.CompletedProcess:
+    def select(
+        self, mathlib: str = MATHLIB, is_spinor: str = "false"
+    ) -> subprocess.CompletedProcess:
         output = self.root / "github-output.txt"
         if output.exists():
             output.unlink()
         result = subprocess.run(
             ["bash", str(SELECTOR)],
-            capture_output=True, text=True, check=False,
+            capture_output=True,
+            text=True,
+            check=False,
             env={
                 "PATH": f"{self.stubs}:/usr/bin:/bin",
                 "HOME": str(self.root),
@@ -121,7 +123,9 @@ class Fixture:
                 "GITHUB_OUTPUT": str(output),
             },
         )
-        result.kinds = output.read_text(encoding="utf-8").split() if output.exists() else []
+        result.kinds = (
+            output.read_text(encoding="utf-8").split() if output.exists() else []
+        )
         return result
 
 
@@ -136,7 +140,10 @@ def test_the_same_head_on_a_source_change_is_an_incremental_build(fixture):
     result = fixture.select()
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.kinds == ["kind=incremental"], result.kinds
-    assert f"the base image carries mathlib {MATHLIB}, the head this build resolved" in result.stdout
+    assert (
+        f"the base image carries mathlib {MATHLIB}, the head this build resolved"
+        in result.stdout
+    )
     assert "incremental build" in result.stdout
 
 
@@ -166,15 +173,6 @@ def test_a_label_that_does_not_carry_a_revision_selects_a_full_build(fixture):
     result = fixture.select()
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.kinds == ["kind=full"], result.kinds
-
-
-def test_a_build_that_resolved_no_head_selects_a_full_build(fixture):
-    fixture.image(MATHLIB)
-    result = fixture.select(mathlib="")
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.kinds == ["kind=full"], result.kinds
-    assert "resolved no Mathlib head" in result.stdout
-    assert fixture.calls.exists() is False, "nothing to compare, so nothing is inspected"
 
 
 def test_a_dockerfile_change_selects_a_full_build(fixture):
@@ -221,13 +219,11 @@ def test_a_base_with_a_zstd_layer_is_incremental_when_nothing_else_forces_full(f
     assert "the base image carries zstd layers" in result.stdout
 
 
-def test_a_base_revision_that_cannot_be_read_selects_a_full_build(fixture):
-    """No diff means no evidence that an increment is safe, so it is not chosen."""
+def test_an_unreadable_base_revision_fails_the_selection(fixture):
     fixture.image(MATHLIB, revision="d" * 40)
     result = fixture.select()
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.kinds == ["kind=full"], result.kinds
-    assert "cannot be read" in result.stdout
+    assert result.returncode != 0
+    assert result.kinds == []
 
 
 def test_a_base_without_a_source_revision_still_builds_incrementally(fixture):

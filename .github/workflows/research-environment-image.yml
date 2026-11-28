@@ -1,26 +1,26 @@
-
 name: Research environment image
 on:
   push:
     branches: [develop]
     paths:
-    - pyproject.toml
-    - uv.lock
-    - justfile
-    - meson.build
-    - src/**
-    - build/pkgs/**
-    - docker/research-environment.Dockerfile
-    - docker/research-environment-incremental.Dockerfile
-    - docker/research-environment-check.py
-    - docker/install-research-repositories.sh
-    - docker/provision-lean-packages.sh
-    - docker/research-repositories.txt
-    - .github/workflows/research-environment-image.yml
+      - pyproject.toml
+      - uv.lock
+      - justfile
+      - meson.build
+      - src/**
+      - build/pkgs/**
+      - docker/research-environment.Dockerfile
+      - docker/research-environment-incremental.Dockerfile
+      - docker/research-environment-check.py
+      - docker/install-research-repositories.sh
+      - docker/provision-lean-packages.sh
+      - docker/research-repositories.txt
+      - .github/workflows/research-environment-image.yml
   workflow_dispatch:
     inputs:
       image:
-        description: Exact published image reference whose consumer calls to run;
+        description:
+          Exact published image reference whose consumer calls to run;
           the build is skipped and nothing is published
         required: false
         type: string
@@ -32,13 +32,13 @@ on:
         required: false
         type: string
       sage_source_sha:
-        description: Exact maintained Sage PR commit whose genus.py correction 
+        description: Exact maintained Sage PR commit whose genus.py correction
           is applied to current develop for an isolated image; omit for ordinary
           develop image
         required: false
         type: string
       zstd_probe:
-        description: Build a tiny zstd-compressed image and pull it in a 
+        description: Build a tiny zstd-compressed image and pull it in a
           container job, to prove the runner can read zstd layers
         required: false
         type: boolean
@@ -58,171 +58,170 @@ jobs:
       image_tag: ${{ steps.image-tag.outputs.tag }}
       source_sha: ${{ inputs.sage_source_sha || github.sha }}
     steps:
-    - name: Check out the complete Sage build context
-      uses: actions/checkout@v4
-      with:
-        ref: ${{ github.event_name == 'push' && github.sha || 'develop' }}
-        path: sage-source
-        fetch-depth: 0
-        filter: blob:none
-        persist-credentials: false
-    - name: Check out the exact maintained Sage PR revision
-      if: inputs.sage_source_sha != ''
-      uses: actions/checkout@v4
-      with:
-        ref: ${{ inputs.sage_source_sha }}
-        path: .spinor-patch
-        fetch-depth: 0
-    - name: Apply only the maintained spinor-generator source change
-      if: inputs.sage_source_sha != ''
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.sage_source_sha }}
-      run: |
-        case "$SAGE_SOURCE_SHA" in
-          *[!0-9a-fA-F]*|'') echo "sage_source_sha must be a full commit SHA" >&2; exit 1 ;;
-        esac
-        test "${#SAGE_SOURCE_SHA}" -eq 40
-        test "$(git -C .spinor-patch rev-parse HEAD)" = "$SAGE_SOURCE_SHA"
-        git -C .spinor-patch diff 601df58edafe95f68597b9dec61e0a75adca8983 "$SAGE_SOURCE_SHA" -- src/sage/quadratic_forms/genera/genus.py > .spinor.patch
-        test -s .spinor.patch
-        git -C sage-source apply --check ../.spinor.patch
-        git -C sage-source apply ../.spinor.patch
-        printf '%s\n' "$SAGE_SOURCE_SHA" > sage-source/.spinor-source-revision
-        git -C sage-source rev-parse HEAD > sage-source/.spinor-base-revision
-        git -C sage-source diff --check
-        git -C sage-source diff -- src/sage/quadratic_forms/genera/genus.py
-    - name: Record ordinary develop revision
-      if: inputs.sage_source_sha == ''
-      run: |
-        git -C sage-source rev-parse HEAD > sage-source/.spinor-base-revision
-        git -C sage-source rev-parse HEAD > sage-source/.spinor-source-revision
-    - name: Free the runner's disk
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-        df -h /
-    - uses: docker/setup-buildx-action@v3
-      id: setup-buildx
-    - name: Restore the Sage compiler cache
-      uses: actions/cache@v4
-      id: ccache
-      with:
-        path: ccache
-        key: sage-ccache-${{ github.sha }}
-        restore-keys: sage-ccache-
-    - name: Inject the compiler cache into BuildKit
-      uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-      with:
-        builder: ${{ steps.setup-buildx.outputs.name }}
-        cache-map: '{"ccache": "/ccache"}'
-        skip-extraction: ${{ steps.ccache.outputs.cache-hit == 'true' }}
-    - uses: docker/login-action@v3
-      with:
-        registry: ghcr.io
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    - name: Select the image tag and refuse overwrites
-      id: image-tag
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.sage_source_sha || github.sha }}
-        IS_DEVELOP: ${{ github.ref == 'refs/heads/develop' && 
-          !inputs.sage_source_sha }}
-      run: |
-        if [ "$IS_DEVELOP" = "true" ]; then
-          echo "tag=develop" >> "$GITHUB_OUTPUT"
-          echo "exists=false" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-        tag="spinor-$SAGE_SOURCE_SHA"
-        image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/sage:$tag"
-        set +e
-        output="$(docker manifest inspect "$image" 2>&1)"
-        status=$?
-        set -e
-        if [ "$status" -eq 0 ]; then
-          echo "exists=true" >> "$GITHUB_OUTPUT"
-        elif grep -qiE 'manifest unknown|no such manifest|not found|404' <<<"$output"; then
-          echo "exists=false" >> "$GITHUB_OUTPUT"
-        else
-          printf '%s\n' "$output" >&2
-          echo "Registry lookup failed; refusing to publish without proving the tag absent" >&2
-          exit 1
-        fi
-        echo "tag=$tag" >> "$GITHUB_OUTPUT"
-    - name: Resolve the Mathlib head this build carries
-      id: mathlib
-      run: |
-        set -eu
-        revision="$(git ls-remote https://github.com/leanprover-community/mathlib4 \
-            refs/heads/master | awk 'NR == 1 { print $1 }')"
-        case "$revision" in
-          *[!0-9a-f]* | '')
-            echo "mathlib4 master did not report a revision: '$revision'" >&2
+      - name: Check out the complete Sage build context
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'develop' }}
+          path: sage-source
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Check out the exact maintained Sage PR revision
+        if: inputs.sage_source_sha != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sage_source_sha }}
+          path: .spinor-patch
+          fetch-depth: 0
+      - name: Apply only the maintained spinor-generator source change
+        if: inputs.sage_source_sha != ''
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.sage_source_sha }}
+        run: |
+          case "$SAGE_SOURCE_SHA" in
+            *[!0-9a-fA-F]*|'') echo "sage_source_sha must be a full commit SHA" >&2; exit 1 ;;
+          esac
+          test "${#SAGE_SOURCE_SHA}" -eq 40
+          test "$(git -C .spinor-patch rev-parse HEAD)" = "$SAGE_SOURCE_SHA"
+          git -C .spinor-patch diff 601df58edafe95f68597b9dec61e0a75adca8983 "$SAGE_SOURCE_SHA" -- src/sage/quadratic_forms/genera/genus.py > .spinor.patch
+          test -s .spinor.patch
+          git -C sage-source apply --check ../.spinor.patch
+          git -C sage-source apply ../.spinor.patch
+          printf '%s\n' "$SAGE_SOURCE_SHA" > sage-source/.spinor-source-revision
+          git -C sage-source rev-parse HEAD > sage-source/.spinor-base-revision
+          git -C sage-source diff --check
+          git -C sage-source diff -- src/sage/quadratic_forms/genera/genus.py
+      - name: Record ordinary develop revision
+        if: inputs.sage_source_sha == ''
+        run: |
+          git -C sage-source rev-parse HEAD > sage-source/.spinor-base-revision
+          git -C sage-source rev-parse HEAD > sage-source/.spinor-source-revision
+      - name: Free the runner's disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/setup-buildx-action@v3
+        id: setup-buildx
+      - name: Restore the Sage compiler cache
+        uses: actions/cache@v4
+        id: ccache
+        with:
+          path: ccache
+          key: sage-ccache-${{ github.sha }}
+          restore-keys: sage-ccache-
+      - name: Inject the compiler cache into BuildKit
+        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
+        with:
+          builder: ${{ steps.setup-buildx.outputs.name }}
+          cache-map: '{"ccache": "/ccache"}'
+          skip-extraction: ${{ steps.ccache.outputs.cache-hit == 'true' }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Select the image tag and refuse overwrites
+        id: image-tag
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.sage_source_sha || github.sha }}
+          IS_DEVELOP: ${{ github.ref == 'refs/heads/develop' &&
+            !inputs.sage_source_sha }}
+        run: |
+          if [ "$IS_DEVELOP" = "true" ]; then
+            echo "tag=develop" >> "$GITHUB_OUTPUT"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="spinor-$SAGE_SOURCE_SHA"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/sage:$tag"
+          set +e
+          output="$(docker manifest inspect "$image" 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -qiE 'manifest unknown|no such manifest|not found|404' <<<"$output"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$output" >&2
+            echo "Registry lookup failed; refusing to publish without proving the tag absent" >&2
             exit 1
-            ;;
-        esac
-        test "${#revision}" -eq 40
-        echo "revision=$revision" >> "$GITHUB_OUTPUT"
-        echo "this build carries mathlib4 master at $revision"
-
-    - name: Resolve the research heads this build installs
-      id: research-heads
-      run: |
-        set -eu
-        revisions=""
-        while read -r url; do
-          case "${url}" in ''|'#'*) continue ;; esac
-          name="$(basename "${url}" .git)"
-          head="$(git ls-remote "${url}" HEAD | awk 'NR == 1 { print $1 }')"
-          case "${head}" in
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Resolve the Mathlib head this build carries
+        id: mathlib
+        run: |
+          set -eu
+          revision="$(git ls-remote https://github.com/leanprover-community/mathlib4 \
+              refs/heads/master | awk 'NR == 1 { print $1 }')"
+          case "$revision" in
             *[!0-9a-f]* | '')
-              echo "${url} did not report a head: '${head}'" >&2
+              echo "mathlib4 master did not report a revision: '$revision'" >&2
               exit 1
               ;;
           esac
-          test "${#head}" -eq 40
-          revisions="${revisions:+${revisions} }${name}=${head}"
-        done < sage-source/docker/research-repositories.txt
-        echo "revisions=${revisions}" >> "$GITHUB_OUTPUT"
-        echo "this build installs the research heads: ${revisions}"
+          test "${#revision}" -eq 40
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "this build carries mathlib4 master at $revision"
 
-    - name: Select a full or an incremental build
-      id: build-kind
-      if: steps.image-tag.outputs.exists != 'true'
-      env:
-        BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/sage:develop
-        IS_SPINOR: ${{ inputs.sage_source_sha != '' }}
-        MATHLIB_REVISION: ${{ steps.mathlib.outputs.revision }}
-        SOURCE: sage-source
-      run: ./sage-source/docker/select-build-kind.sh
-    - name: Build and publish the selected Sage image
-      if: steps.image-tag.outputs.exists != 'true'
-      uses: docker/build-push-action@v6
-      with:
-        context: sage-source
-        file: sage-source/docker/research-environment${{ 
-          steps.build-kind.outputs.kind == 'incremental' && '-incremental' || ''
-          }}.Dockerfile
-        build-args: |
-          BASE_IMAGE=ghcr.io/${{ github.repository_owner }}/sage:develop
-          MATHLIB_REVISION=${{ steps.mathlib.outputs.revision }}
-          RESEARCH_REVISIONS=${{ steps.research-heads.outputs.revisions }}
-        outputs: type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
-        tags: ghcr.io/${{ github.repository_owner }}/sage:${{ 
-          steps.image-tag.outputs.tag }}
-        labels: |
-          org.opencontainers.image.revision=${{ inputs.sage_source_sha || github.sha }}
-          dev.dzackgarza.mathlib.revision=${{ steps.mathlib.outputs.revision }}
-        cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner 
-          }}/sage:buildcache
-        cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner 
-          }}/sage:buildcache,mode=max
-    - name: Extract the compiler cache from BuildKit
-      if: always()
-      uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-      with:
-        builder: ${{ steps.setup-buildx.outputs.name }}
-        cache-map: '{"ccache": "/ccache"}'
-        extract: true
+      - name: Resolve the research heads this build installs
+        id: research-heads
+        run: |
+          set -eu
+          revisions=""
+          while read -r url; do
+            case "${url}" in ''|'#'*) continue ;; esac
+            name="$(basename "${url}" .git)"
+            head="$(git ls-remote "${url}" HEAD | awk 'NR == 1 { print $1 }')"
+            case "${head}" in
+              *[!0-9a-f]* | '')
+                echo "${url} did not report a head: '${head}'" >&2
+                exit 1
+                ;;
+            esac
+            test "${#head}" -eq 40
+            revisions="${revisions:+${revisions} }${name}=${head}"
+          done < sage-source/docker/research-repositories.txt
+          echo "revisions=${revisions}" >> "$GITHUB_OUTPUT"
+          echo "this build installs the research heads: ${revisions}"
+
+      - name: Select a full or an incremental build
+        id: build-kind
+        if: steps.image-tag.outputs.exists != 'true'
+        env:
+          BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/sage:develop
+          IS_SPINOR: ${{ inputs.sage_source_sha != '' }}
+          MATHLIB_REVISION: ${{ steps.mathlib.outputs.revision }}
+          SOURCE: sage-source
+        run: ./sage-source/docker/select-build-kind.sh
+      - name: Build and publish the selected Sage image
+        if: steps.image-tag.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: sage-source
+          file: sage-source/docker/research-environment${{
+            steps.build-kind.outputs.kind == 'incremental' && '-incremental' || ''
+            }}.Dockerfile
+          build-args: |
+            MATHLIB_REVISION=${{ steps.mathlib.outputs.revision }}
+            RESEARCH_REVISIONS=${{ steps.research-heads.outputs.revisions }}
+          outputs: type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
+          tags: ghcr.io/${{ github.repository_owner }}/sage:${{
+            steps.image-tag.outputs.tag }}
+          labels: |
+            org.opencontainers.image.revision=${{ inputs.sage_source_sha || github.sha }}
+            dev.dzackgarza.mathlib.revision=${{ steps.mathlib.outputs.revision }}
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner
+            }}/sage:buildcache
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner
+            }}/sage:buildcache,mode=max
+      - name: Extract the compiler cache from BuildKit
+        if: always()
+        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
+        with:
+          builder: ${{ steps.setup-buildx.outputs.name }}
+          cache-map: '{"ccache": "/ccache"}'
+          extract: true
 
   consumer-mathematics:
     needs: publish
@@ -238,184 +237,184 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-    - name: Verify the image embeds the requested patch and base revisions
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
-      run: |
-        test -n "$SAGE_SOURCE_SHA" || {
-          echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
-          exit 1
-        }
-        test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
-        printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
-        printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
-        "$SAGE_BIN" --version
-    - name: Check out public consumer assertions
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/sage-extensions
-        ref: main
-    - name: Install the Sage pytest collector plugin
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/ai-review-ci
-        ref: main
-        path: .qc-infra
-    - name: Run sage-extensions' own `just test` on the checkout the image installed
-      run: |
-        set -eu
-        checkout=/repos/sage-extensions
-        test -d "${checkout}/tests/lattices"
-        git -C "${checkout}" rev-parse HEAD
-        mkdir -p "${HOME}"
-        ln -sfn "${GITHUB_WORKSPACE}/.qc-infra" "${HOME}/ai-review-ci"
-        cd "${checkout}"
-        status=0
-        just test tests/lattices/test_isotropic_transport_retains_parabolic_structure.sage || status=$?
-        if [ -s tests/.report/run.jsonl ]; then
-          printf '%s\n' "--- tests/.report/run.jsonl, the last events of the run"
-          tail -n 15 tests/.report/run.jsonl
-        else
-          printf '%s\n' "error: the run wrote no tests/.report/run.jsonl, so the options of ${checkout}/pyproject.toml did not take effect" >&2
-          status=1
-        fi
-        exit "${status}"
-    - name: Trust the checked-out workspace for git
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install the checked-out sage-extensions source
-      run: >-
-        uv pip install --python /sage/.venv/bin/python --no-deps -e .
-    - name: Run the unchanged published four-spinor-genus assertion
-      if: inputs.sage_source_sha != ''
-      env:
-        PYTHONPATH: ${{ github.workspace 
-          }}/.qc-infra/tool-artifacts/pytest_plugins
-      run: >-
-        /sage/.venv/bin/python -m pytest -p qc_sage_session tests/lattices/test_genus.sage
-        -k test_published_four_spinor_genus_is_counted_from_all_generators
-    - name: Construct T_Co and compute its O(T_Co) generators
-      run: |
-        /sage/.venv/bin/python - <<'PY'
-        import json, subprocess, time
-        from importlib.metadata import distribution
-        from pathlib import Path
-        from sage.all import CartanMatrix, ZZ, block_diagonal_matrix, matrix
-        from sage_extensions.all import Lattices
-        import sage_extensions
-        import sage_indefinite_port
+      - name: Verify the image embeds the requested patch and base revisions
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
+        run: |
+          test -n "$SAGE_SOURCE_SHA" || {
+            echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
+            exit 1
+          }
+          test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
+          printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
+          printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
+          "$SAGE_BIN" --version
+      - name: Check out public consumer assertions
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/sage-extensions
+          ref: main
+      - name: Install the Sage pytest collector plugin
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/ai-review-ci
+          ref: main
+          path: .qc-infra
+      - name: Run sage-extensions' own `just test` on the checkout the image installed
+        run: |
+          set -eu
+          checkout=/repos/sage-extensions
+          test -d "${checkout}/tests/lattices"
+          git -C "${checkout}" rev-parse HEAD
+          mkdir -p "${HOME}"
+          ln -sfn "${GITHUB_WORKSPACE}/.qc-infra" "${HOME}/ai-review-ci"
+          cd "${checkout}"
+          status=0
+          just test tests/lattices/test_isotropic_transport_retains_parabolic_structure.sage || status=$?
+          if [ -s tests/.report/run.jsonl ]; then
+            printf '%s\n' "--- tests/.report/run.jsonl, the last events of the run"
+            tail -n 15 tests/.report/run.jsonl
+          else
+            printf '%s\n' "error: the run wrote no tests/.report/run.jsonl, so the options of ${checkout}/pyproject.toml did not take effect" >&2
+            status=1
+          fi
+          exit "${status}"
+      - name: Trust the checked-out workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the checked-out sage-extensions source
+        run: >-
+          uv pip install --python /sage/.venv/bin/python --no-deps -e .
+      - name: Run the unchanged published four-spinor-genus assertion
+        if: inputs.sage_source_sha != ''
+        env:
+          PYTHONPATH: ${{ github.workspace
+            }}/.qc-infra/tool-artifacts/pytest_plugins
+        run: >-
+          /sage/.venv/bin/python -m pytest -p qc_sage_session tests/lattices/test_genus.sage
+          -k test_published_four_spinor_genus_is_counted_from_all_generators
+      - name: Construct T_Co and compute its O(T_Co) generators
+        run: |
+          /sage/.venv/bin/python - <<'PY'
+          import json, subprocess, time
+          from importlib.metadata import distribution
+          from pathlib import Path
+          from sage.all import CartanMatrix, ZZ, block_diagonal_matrix, matrix
+          from sage_extensions.all import Lattices
+          import sage_extensions
+          import sage_indefinite_port
 
 
-        def checkout_of(module):
-            """The git checkout the imported module lives in, or None."""
-            path = Path(module.__file__).resolve()
-            for parent in path.parents:
-                if (parent / ".git").exists():
-                    return parent
-            return None
+          def checkout_of(module):
+              """The git checkout the imported module lives in, or None."""
+              path = Path(module.__file__).resolve()
+              for parent in path.parents:
+                  if (parent / ".git").exists():
+                      return parent
+              return None
 
 
-        def head(checkout):
-            finished = subprocess.run(
-                ["git", "-c", f"safe.directory={checkout}", "-C", str(checkout), "rev-parse", "HEAD"],
-                capture_output=True, text=True, check=False,
-            )
-            stderr = (finished.stderr or "").strip()
-            if finished.returncode != 0:
-                return None, stderr
-            return finished.stdout.strip(), stderr
+          def head(checkout):
+              finished = subprocess.run(
+                  ["git", "-c", f"safe.directory={checkout}", "-C", str(checkout), "rev-parse", "HEAD"],
+                  capture_output=True, text=True, check=False,
+              )
+              stderr = (finished.stderr or "").strip()
+              if finished.returncode != 0:
+                  return None, stderr
+              return finished.stdout.strip(), stderr
 
 
-        held = dict(
-            line.split(" ", 1)
-            for line in Path("/sage/.research-revisions").read_text(encoding="utf-8").strip().splitlines()
-        )
+          held = dict(
+              line.split(" ", 1)
+              for line in Path("/sage/.research-revisions").read_text(encoding="utf-8").strip().splitlines()
+          )
 
-        for name, module in (("sage-indefinite-port", sage_indefinite_port), ("sage-extensions", sage_extensions)):
-            raw = distribution(name).read_text("direct_url.json")
-            print(f"{name}: direct_url.json commit_id {json.loads(raw).get('vcs_info', {}).get('commit_id') if raw else None}")
-            shipped = Path("/repos") / name
-            assert shipped.is_dir(), f"{name}: the image ships no checkout at {shipped}"
-            assert name in held, f"{name}: /sage/.research-revisions records no head for it"
-            found, complaint = head(shipped)
-            assert found is not None, f"{name}: the image's {shipped} is unreadable: {complaint}"
-            print(f"{name}: image checkout {shipped} at {found}, installed head {held[name]}")
-            assert found == held[name], f"{name}: the image's checkout is {found}, the installed head is {held[name]}"
-            print(f"{name}: imported from {module.__file__}")
-            checkout = checkout_of(module)
-            assert checkout is not None, f"{name}: no checkout holds {module.__file__}"
-            found, complaint = head(checkout)
-            assert found is not None, f"{name}: the imported checkout {checkout} is unreadable: {complaint}"
-            if checkout == shipped:
-                print(f"{name}: the import is the image's copy")
-            else:
-                print(f"{name}: the import is the consumer checkout {checkout} at {found}")
+          for name, module in (("sage-indefinite-port", sage_indefinite_port), ("sage-extensions", sage_extensions)):
+              raw = distribution(name).read_text("direct_url.json")
+              print(f"{name}: direct_url.json commit_id {json.loads(raw).get('vcs_info', {}).get('commit_id') if raw else None}")
+              shipped = Path("/repos") / name
+              assert shipped.is_dir(), f"{name}: the image ships no checkout at {shipped}"
+              assert name in held, f"{name}: /sage/.research-revisions records no head for it"
+              found, complaint = head(shipped)
+              assert found is not None, f"{name}: the image's {shipped} is unreadable: {complaint}"
+              print(f"{name}: image checkout {shipped} at {found}, installed head {held[name]}")
+              assert found == held[name], f"{name}: the image's checkout is {found}, the installed head is {held[name]}"
+              print(f"{name}: imported from {module.__file__}")
+              checkout = checkout_of(module)
+              assert checkout is not None, f"{name}: no checkout holds {module.__file__}"
+              found, complaint = head(checkout)
+              assert found is not None, f"{name}: the imported checkout {checkout} is unreadable: {complaint}"
+              if checkout == shipped:
+                  print(f"{name}: the import is the image's copy")
+              else:
+                  print(f"{name}: the import is the consumer checkout {checkout} at {found}")
 
-        PY
-        PYTHONPATH="/repos/sage-extensions/src:/repos/sage-indefinite-port/src${PYTHONPATH:+:$PYTHONPATH}" \
-          /sage/.venv/bin/python - <<'COMPUTE'
-        import time
-        from pathlib import Path
-        from sage.all import CartanMatrix, ZZ, block_diagonal_matrix, matrix
-        from sage_extensions.all import Lattices
-        import sage_extensions
-        import sage_indefinite_port
+          PY
+          PYTHONPATH="/repos/sage-extensions/src:/repos/sage-indefinite-port/src${PYTHONPATH:+:$PYTHONPATH}" \
+            /sage/.venv/bin/python - <<'COMPUTE'
+          import time
+          from pathlib import Path
+          from sage.all import CartanMatrix, ZZ, block_diagonal_matrix, matrix
+          from sage_extensions.all import Lattices
+          import sage_extensions
+          import sage_indefinite_port
 
-        for module, shipped in ((sage_extensions, "/repos/sage-extensions"),
-                                (sage_indefinite_port, "/repos/sage-indefinite-port")):
-            path = Path(module.__file__).resolve()
-            assert str(path).startswith(shipped + "/"), (
-                f"{module.__name__} came from {path}, not the image's {shipped}"
-            )
-            print(f"{module.__name__}: {path}")
+          for module, shipped in ((sage_extensions, "/repos/sage-extensions"),
+                                  (sage_indefinite_port, "/repos/sage-indefinite-port")):
+              path = Path(module.__file__).resolve()
+              assert str(path).startswith(shipped + "/"), (
+                  f"{module.__name__} came from {path}, not the image's {shipped}"
+              )
+              print(f"{module.__name__}: {path}")
 
-        U = matrix(ZZ, [[0, 1], [1, 0]])
-        E8 = -CartanMatrix(["E", 8])
-        gram = block_diagonal_matrix(matrix(ZZ, [[2]]), 2 * U, 2 * E8)
-        L = Lattices(ZZ)([list(row) for row in gram.rows()])
-        print(f"T_Co: rank {L.rank()}, determinant {L.determinant()}, signature {L.signature_pair()}")
+          U = matrix(ZZ, [[0, 1], [1, 0]])
+          E8 = -CartanMatrix(["E", 8])
+          gram = block_diagonal_matrix(matrix(ZZ, [[2]]), 2 * U, 2 * E8)
+          L = Lattices(ZZ)([list(row) for row in gram.rows()])
+          print(f"T_Co: rank {L.rank()}, determinant {L.determinant()}, signature {L.signature_pair()}")
 
-        started = time.time()
-        generators = L.Aut().group_generators()
-        elapsed = time.time() - started
-        generators = list(generators)
-        assert generators, "the O(T_Co) generator computation returned nothing"
-        print(f"O(T_Co) generators: {len(generators)} in {elapsed:.1f}s")
+          started = time.time()
+          generators = L.Aut().group_generators()
+          elapsed = time.time() - started
+          generators = list(generators)
+          assert generators, "the O(T_Co) generator computation returned nothing"
+          print(f"O(T_Co) generators: {len(generators)} in {elapsed:.1f}s")
 
-        started = time.time()
-        assert L.discriminant_representation_is_surjective() is True
-        print(f"discriminant_representation_is_surjective(): True in {time.time() - started:.1f}s")
-        COMPUTE
+          started = time.time()
+          assert L.discriminant_representation_is_surjective() is True
+          print(f"discriminant_representation_is_surjective(): True in {time.time() - started:.1f}s")
+          COMPUTE
 
-    - name: Run sage-extensions' isotropic-line-orbit suite from the installed 
-        checkout
-      run: |
-        set -eu
-        checkout=/repos/sage-extensions
-        test -d "${checkout}/tests/lattices"
-        git -C "${checkout}" rev-parse HEAD
-        report="${checkout}/tests/.report"
-        mkdir -p "${report}"
-        /sage/.venv/bin/python -m pytest -o addopts= \
-          --junit-xml="${report}/junit-isotropic-line-orbits.xml" \
-          --report-log="${report}/run-isotropic-line-orbits.jsonl" \
-          "${checkout}/tests/lattices/test_isotropic_line_orbits_of_small_indefinite_lattices.sage" \
-          -q -p qc_sage_session
+      - name: Run sage-extensions' isotropic-line-orbit suite from the installed
+          checkout
+        run: |
+          set -eu
+          checkout=/repos/sage-extensions
+          test -d "${checkout}/tests/lattices"
+          git -C "${checkout}" rev-parse HEAD
+          report="${checkout}/tests/.report"
+          mkdir -p "${report}"
+          /sage/.venv/bin/python -m pytest -o addopts= \
+            --junit-xml="${report}/junit-isotropic-line-orbits.xml" \
+            --report-log="${report}/run-isotropic-line-orbits.jsonl" \
+            "${checkout}/tests/lattices/test_isotropic_line_orbits_of_small_indefinite_lattices.sage" \
+            -q -p qc_sage_session
 
-      env:
-        PYTHONPATH: ${{ github.workspace 
-          }}/.qc-infra/tool-artifacts/pytest_plugins
+        env:
+          PYTHONPATH: ${{ github.workspace
+            }}/.qc-infra/tool-artifacts/pytest_plugins
 
-    - name: Upload the consumer's pytest report log and JUnit file
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: consumer-report-${{ github.job }}
-        path: |
-          /repos/sage-extensions/tests/.report/
-          ${{ github.workspace }}/tests/.report/
-        retention-days: 90
-        if-no-files-found: warn
-        include-hidden-files: true
+      - name: Upload the consumer's pytest report log and JUnit file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consumer-report-${{ github.job }}
+          path: |
+            /repos/sage-extensions/tests/.report/
+            ${{ github.workspace }}/tests/.report/
+          retention-days: 90
+          if-no-files-found: warn
+          include-hidden-files: true
 
   consumer-certify:
     needs: publish
@@ -431,79 +430,78 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-    - name: Verify the image embeds the requested patch and base revisions
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
-      run: |
-        test -n "$SAGE_SOURCE_SHA" || {
-          echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
-          exit 1
-        }
-        test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
-        printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
-        printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
-        "$SAGE_BIN" --version
-    - name: Check out public consumer assertions
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/sage-extensions
-        ref: main
-    - name: Trust the checked-out workspace for git
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install the checked-out sage-extensions source
-      run: >-
-        uv pip install --python /sage/.venv/bin/python --no-deps -e .
-    - name: Install the Sage pytest collector plugin
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/ai-review-ci
-        ref: main
-        path: .qc-infra
-    - name: Certify lattice-database card 6JRR
-      run: |
-        set -uo pipefail
-        checkout=/repos/lattice-database
-        git -C "${checkout}" rev-parse HEAD
-        set +e
-        PYTHONPATH="/repos/research/src:${checkout}/src" \
-          /sage/.venv/bin/python -m latticedb certify --tag 6JRR --minutes 20 \
-          --root "${checkout}" \
-          > /tmp/certify-6JRR.log 2>&1
-        status=$?
-        set -e
-        echo "certify --tag 6JRR exited ${status}"
-        tail -n 200 /tmp/certify-6JRR.log
-        echo "--- certificate files"
-        ( cd "${checkout}" && git status --porcelain -- certificates | head -50 )
-        echo "--- the card's diff"
-        ( cd "${checkout}" && git diff -- lattices/6JRR.md | head -200 )
-        echo "--- the ledgers, if the run added to them"
-        ( cd "${checkout}" && git diff -- failures.yaml exceeded.yaml | head -200 ) || true
-        echo "certify is evidence, not a gate: exit ${status} is reported above"
+      - name: Verify the image embeds the requested patch and base revisions
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
+        run: |
+          test -n "$SAGE_SOURCE_SHA" || {
+            echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
+            exit 1
+          }
+          test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
+          printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
+          printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
+          "$SAGE_BIN" --version
+      - name: Check out public consumer assertions
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/sage-extensions
+          ref: main
+      - name: Trust the checked-out workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the checked-out sage-extensions source
+        run: >-
+          uv pip install --python /sage/.venv/bin/python --no-deps -e .
+      - name: Install the Sage pytest collector plugin
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/ai-review-ci
+          ref: main
+          path: .qc-infra
+      - name: Certify lattice-database card 6JRR
+        run: |
+          set -uo pipefail
+          checkout=/repos/lattice-database
+          git -C "${checkout}" rev-parse HEAD
+          set +e
+          PYTHONPATH="/repos/research/src:${checkout}/src" \
+            /sage/.venv/bin/python -m latticedb certify --tag 6JRR --minutes 20 \
+            --root "${checkout}" \
+            > /tmp/certify-6JRR.log 2>&1
+          status=$?
+          set -e
+          echo "certify --tag 6JRR exited ${status}"
+          tail -n 200 /tmp/certify-6JRR.log
+          echo "--- certificate files"
+          ( cd "${checkout}" && git status --porcelain -- certificates | head -50 )
+          echo "--- the card's diff"
+          ( cd "${checkout}" && git diff -- lattices/6JRR.md | head -200 )
+          echo "--- the ledgers, if the run added to them"
+          ( cd "${checkout}" && git diff -- failures.yaml exceeded.yaml | head -200 ) || true
+          echo "certify is evidence, not a gate: exit ${status} is reported above"
 
-    - name: Upload the certificates the run wrote
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: latticedb-certificates-6JRR
-        path: |
-          /repos/lattice-database/certificates/
-          /repos/lattice-database/lattices/6JRR.md
-          /tmp/certify-6JRR.log
-        if-no-files-found: warn
+      - name: Upload the certificates the run wrote
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latticedb-certificates-6JRR
+          path: |
+            /repos/lattice-database/certificates/
+            /repos/lattice-database/lattices/6JRR.md
+            /tmp/certify-6JRR.log
+          if-no-files-found: warn
 
-    - name: Upload the consumer's pytest report log and JUnit file
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: consumer-report-${{ github.job }}
-        path: |
-          /repos/sage-extensions/tests/.report/
-          ${{ github.workspace }}/tests/.report/
-        retention-days: 90
-        if-no-files-found: warn
-        include-hidden-files: true
-
+      - name: Upload the consumer's pytest report log and JUnit file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consumer-report-${{ github.job }}
+          path: |
+            /repos/sage-extensions/tests/.report/
+            ${{ github.workspace }}/tests/.report/
+          retention-days: 90
+          if-no-files-found: warn
+          include-hidden-files: true
 
   consumer-records:
     needs: publish
@@ -519,210 +517,209 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-    - name: Verify the image embeds the requested patch and base revisions
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
-      run: |
-        test -n "$SAGE_SOURCE_SHA" || {
-          echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
-          exit 1
-        }
-        test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
-        printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
-        printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
-        "$SAGE_BIN" --version
-    - name: Check out public consumer assertions
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/sage-extensions
-        ref: main
-    - name: Trust the checked-out workspace for git
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install the checked-out sage-extensions source
-      run: >-
-        uv pip install --python /sage/.venv/bin/python --no-deps -e .
-    - name: Install the Sage pytest collector plugin
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/ai-review-ci
-        ref: main
-        path: .qc-infra
-    - name: Reproduce the stage-1 research records
-      run: |
-        set -uo pipefail
-        checkout=/repos/research
-        git -C "${checkout}" rev-parse HEAD
-        status=0
-        for record in coble_isotropic_orbits coble_plane-half-f2 coble_I18_vinberg-chamber; do
-          script="${checkout}/computations/reports/${record}.py"
-          expected="${checkout}/computations/reports/${record}-run.txt"
-          actual="/tmp/${record}.out"
-          test -f "${script}" && test -f "${expected}"
-          PYTHONPATH="/repos/research/src:${checkout}/src" \
-            /sage/.venv/bin/python "${script}" > "${actual}" 2>&1 || {
-              echo "${record}: the script exited non-zero; its output follows"
-              cat "${actual}"
-              status=1
-              continue
-            }
-          /sage/.venv/bin/python - "${expected}" "${actual}" "${record}" <<'COMPARE' || status=1
-        import difflib
-        import re
-        import sys
+      - name: Verify the image embeds the requested patch and base revisions
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
+        run: |
+          test -n "$SAGE_SOURCE_SHA" || {
+            echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
+            exit 1
+          }
+          test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
+          printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
+          printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
+          "$SAGE_BIN" --version
+      - name: Check out public consumer assertions
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/sage-extensions
+          ref: main
+      - name: Trust the checked-out workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the checked-out sage-extensions source
+        run: >-
+          uv pip install --python /sage/.venv/bin/python --no-deps -e .
+      - name: Install the Sage pytest collector plugin
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/ai-review-ci
+          ref: main
+          path: .qc-infra
+      - name: Reproduce the stage-1 research records
+        run: |
+          set -uo pipefail
+          checkout=/repos/research
+          git -C "${checkout}" rev-parse HEAD
+          status=0
+          for record in coble_isotropic_orbits coble_plane-half-f2 coble_I18_vinberg-chamber; do
+            script="${checkout}/computations/reports/${record}.py"
+            expected="${checkout}/computations/reports/${record}-run.txt"
+            actual="/tmp/${record}.out"
+            test -f "${script}" && test -f "${expected}"
+            PYTHONPATH="/repos/research/src:${checkout}/src" \
+              /sage/.venv/bin/python "${script}" > "${actual}" 2>&1 || {
+                echo "${record}: the script exited non-zero; its output follows"
+                cat "${actual}"
+                status=1
+                continue
+              }
+            /sage/.venv/bin/python - "${expected}" "${actual}" "${record}" <<'COMPARE' || status=1
+          import difflib
+          import re
+          import sys
 
-        expected_path, actual_path, name = sys.argv[1:4]
+          expected_path, actual_path, name = sys.argv[1:4]
 
-        TIMING = re.compile(r"\s*\(\s*\d+(?:\.\d+)?\s*s\s*\)")
-        INLINE_TIMING = re.compile(r"\bin \d+(?:\.\d+)?\s*s\b")
-
-
-        def lines_of(path):
-            """The record's lines without the provenance block it prints first."""
-            lines = open(path, encoding="utf-8").read().splitlines()
-            if lines and lines[0].strip() == "provenance":
-                while lines and lines[0].strip():
-                    lines.pop(0)
-                while lines and not lines[0].strip():
-                    lines.pop(0)
-            return [line.rstrip() for line in lines if line.strip()]
+          TIMING = re.compile(r"\s*\(\s*\d+(?:\.\d+)?\s*s\s*\)")
+          INLINE_TIMING = re.compile(r"\bin \d+(?:\.\d+)?\s*s\b")
 
 
-        def annotation(line):
-            """Whatever elapsed-time annotation the line carries, for the diagnostics."""
-            found = [match.group(0).strip() for match in (TIMING.search(line), INLINE_TIMING.search(line)) if match]
-            return ", ".join(found) if found else None
+          def lines_of(path):
+              """The record's lines without the provenance block it prints first."""
+              lines = open(path, encoding="utf-8").read().splitlines()
+              if lines and lines[0].strip() == "provenance":
+                  while lines and lines[0].strip():
+                      lines.pop(0)
+                  while lines and not lines[0].strip():
+                      lines.pop(0)
+              return [line.rstrip() for line in lines if line.strip()]
 
 
-        def without_timing(line):
-            return INLINE_TIMING.sub("in <elapsed>", TIMING.sub("", line))
+          def annotation(line):
+              """Whatever elapsed-time annotation the line carries, for the diagnostics."""
+              found = [match.group(0).strip() for match in (TIMING.search(line), INLINE_TIMING.search(line)) if match]
+              return ", ".join(found) if found else None
 
 
-        committed = lines_of(expected_path)
-        printed = lines_of(actual_path)
-        want = [without_timing(line) for line in committed]
-        got = [without_timing(line) for line in printed]
-
-        if want == got:
-            print(f"{name}: reproduced, {len(got)} result lines match")
-            moved = [(was, now) for was, now, here, there in zip(committed, printed, want, got) if was != now]
-            for was, now in moved:
-                print(f"{name}: timing only, not compared: committed {annotation(was)}, this run {annotation(now)}")
-            if moved:
-                print(f"{name}: {len(moved)} of {len(got)} lines matched once their timing annotation was removed")
-            raise SystemExit(0)
-
-        print(f"{name}: differs")
-        print("\n".join(difflib.unified_diff(want, got, "committed", "run here", lineterm="", n=2)))
-        for was, now in ((was, now) for was, now, here, there in zip(committed, printed, want, got) if here != there):
-            if None not in (annotation(was), annotation(now)) and annotation(was) != annotation(now):
-                print(f"{name}: and that line's timing annotation is not the only thing that moved: committed {annotation(was)}, this run {annotation(now)}")
-        raise SystemExit(1)
-        COMPARE
-        done
-        exit "${status}"
-
-    - name: Reproduce the stage-1 known-family records
-      run: |
-        set -uo pipefail
-        checkout=/repos/research
-        git -C "${checkout}" rev-parse HEAD
-        status=0
-        for record in coble_plane-half-index coble_TEn-dictionaries coble_TEn-sandwich coble_TEn-opplus-split; do
-          script="${checkout}/computations/reports/${record}.py"
-          expected="${checkout}/computations/reports/${record}-run.txt"
-          actual="/tmp/${record}.out"
-          if [ ! -f "${script}" ]; then
-            echo "${record}: no script in this checkout"; status=1; continue
-          fi
-          if [ ! -f "${expected}" ]; then
-            echo "${record}: no committed run file beside it; nothing to compare against"
-            status=1; continue
-          fi
-          PYTHONPATH="${checkout}/src" \
-            /sage/.venv/bin/python "${script}" > "${actual}" 2>&1 || {
-              echo "${record}: the script exited non-zero; its output follows"
-              cat "${actual}"; status=1; continue
-            }
-          /sage/.venv/bin/python - "${expected}" "${actual}" "${record}" <<'COMPARE' || status=1
-        import difflib
-        import re
-        import sys
-
-        expected_path, actual_path, name = sys.argv[1:4]
-
-        TIMING = re.compile(r"\s*\(\s*\d+(?:\.\d+)?\s*s\s*\)")
-        INLINE_TIMING = re.compile(r"\bin \d+(?:\.\d+)?\s*s\b")
+          def without_timing(line):
+              return INLINE_TIMING.sub("in <elapsed>", TIMING.sub("", line))
 
 
-        def lines_of(path):
-            """The record's lines without the provenance block it prints first."""
-            lines = open(path, encoding="utf-8").read().splitlines()
-            if lines and lines[0].strip() == "provenance":
-                while lines and lines[0].strip():
-                    lines.pop(0)
-                while lines and not lines[0].strip():
-                    lines.pop(0)
-            return [line.rstrip() for line in lines if line.strip()]
+          committed = lines_of(expected_path)
+          printed = lines_of(actual_path)
+          want = [without_timing(line) for line in committed]
+          got = [without_timing(line) for line in printed]
+
+          if want == got:
+              print(f"{name}: reproduced, {len(got)} result lines match")
+              moved = [(was, now) for was, now, here, there in zip(committed, printed, want, got) if was != now]
+              for was, now in moved:
+                  print(f"{name}: timing only, not compared: committed {annotation(was)}, this run {annotation(now)}")
+              if moved:
+                  print(f"{name}: {len(moved)} of {len(got)} lines matched once their timing annotation was removed")
+              raise SystemExit(0)
+
+          print(f"{name}: differs")
+          print("\n".join(difflib.unified_diff(want, got, "committed", "run here", lineterm="", n=2)))
+          for was, now in ((was, now) for was, now, here, there in zip(committed, printed, want, got) if here != there):
+              if None not in (annotation(was), annotation(now)) and annotation(was) != annotation(now):
+                  print(f"{name}: and that line's timing annotation is not the only thing that moved: committed {annotation(was)}, this run {annotation(now)}")
+          raise SystemExit(1)
+          COMPARE
+          done
+          exit "${status}"
+
+      - name: Reproduce the stage-1 known-family records
+        run: |
+          set -uo pipefail
+          checkout=/repos/research
+          git -C "${checkout}" rev-parse HEAD
+          status=0
+          for record in coble_plane-half-index coble_TEn-dictionaries coble_TEn-sandwich coble_TEn-opplus-split; do
+            script="${checkout}/computations/reports/${record}.py"
+            expected="${checkout}/computations/reports/${record}-run.txt"
+            actual="/tmp/${record}.out"
+            if [ ! -f "${script}" ]; then
+              echo "${record}: no script in this checkout"; status=1; continue
+            fi
+            if [ ! -f "${expected}" ]; then
+              echo "${record}: no committed run file beside it; nothing to compare against"
+              status=1; continue
+            fi
+            PYTHONPATH="${checkout}/src" \
+              /sage/.venv/bin/python "${script}" > "${actual}" 2>&1 || {
+                echo "${record}: the script exited non-zero; its output follows"
+                cat "${actual}"; status=1; continue
+              }
+            /sage/.venv/bin/python - "${expected}" "${actual}" "${record}" <<'COMPARE' || status=1
+          import difflib
+          import re
+          import sys
+
+          expected_path, actual_path, name = sys.argv[1:4]
+
+          TIMING = re.compile(r"\s*\(\s*\d+(?:\.\d+)?\s*s\s*\)")
+          INLINE_TIMING = re.compile(r"\bin \d+(?:\.\d+)?\s*s\b")
 
 
-        def annotation(line):
-            """Whatever elapsed-time annotation the line carries, for the diagnostics."""
-            found = [match.group(0).strip() for match in (TIMING.search(line), INLINE_TIMING.search(line)) if match]
-            return ", ".join(found) if found else None
+          def lines_of(path):
+              """The record's lines without the provenance block it prints first."""
+              lines = open(path, encoding="utf-8").read().splitlines()
+              if lines and lines[0].strip() == "provenance":
+                  while lines and lines[0].strip():
+                      lines.pop(0)
+                  while lines and not lines[0].strip():
+                      lines.pop(0)
+              return [line.rstrip() for line in lines if line.strip()]
 
 
-        def without_timing(line):
-            return INLINE_TIMING.sub("in <elapsed>", TIMING.sub("", line))
+          def annotation(line):
+              """Whatever elapsed-time annotation the line carries, for the diagnostics."""
+              found = [match.group(0).strip() for match in (TIMING.search(line), INLINE_TIMING.search(line)) if match]
+              return ", ".join(found) if found else None
 
 
-        committed = lines_of(expected_path)
-        printed = lines_of(actual_path)
-        want = [without_timing(line) for line in committed]
-        got = [without_timing(line) for line in printed]
+          def without_timing(line):
+              return INLINE_TIMING.sub("in <elapsed>", TIMING.sub("", line))
 
-        if want == got:
-            print(f"{name}: reproduced, {len(got)} result lines match")
-            moved = [(was, now) for was, now, here, there in zip(committed, printed, want, got) if was != now]
-            for was, now in moved:
-                print(f"{name}: timing only, not compared: committed {annotation(was)}, this run {annotation(now)}")
-            if moved:
-                print(f"{name}: {len(moved)} of {len(got)} lines matched once their timing annotation was removed")
-            raise SystemExit(0)
 
-        print(f"{name}: differs")
-        print("\n".join(difflib.unified_diff(want, got, "committed", "run here", lineterm="", n=2)))
-        for was, now in ((was, now) for was, now, here, there in zip(committed, printed, want, got) if here != there):
-            if None not in (annotation(was), annotation(now)) and annotation(was) != annotation(now):
-                print(f"{name}: and that line's timing annotation is not the only thing that moved: committed {annotation(was)}, this run {annotation(now)}")
-        raise SystemExit(1)
-        COMPARE
-        done
-        exit "${status}"
+          committed = lines_of(expected_path)
+          printed = lines_of(actual_path)
+          want = [without_timing(line) for line in committed]
+          got = [without_timing(line) for line in printed]
 
-    - name: Upload the reproduced record outputs
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: research-stage1-records
-        path: |
-          /tmp/coble_isotropic_orbits.out
-          /tmp/coble_plane-half-f2.out
-          /tmp/coble_I18_vinberg-chamber.out
-          /tmp/coxiter-I18.out
-        if-no-files-found: warn
+          if want == got:
+              print(f"{name}: reproduced, {len(got)} result lines match")
+              moved = [(was, now) for was, now, here, there in zip(committed, printed, want, got) if was != now]
+              for was, now in moved:
+                  print(f"{name}: timing only, not compared: committed {annotation(was)}, this run {annotation(now)}")
+              if moved:
+                  print(f"{name}: {len(moved)} of {len(got)} lines matched once their timing annotation was removed")
+              raise SystemExit(0)
 
-    - name: Upload the consumer's pytest report log and JUnit file
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: consumer-report-${{ github.job }}
-        path: |
-          /repos/sage-extensions/tests/.report/
-          ${{ github.workspace }}/tests/.report/
-        retention-days: 90
-        if-no-files-found: warn
-        include-hidden-files: true
+          print(f"{name}: differs")
+          print("\n".join(difflib.unified_diff(want, got, "committed", "run here", lineterm="", n=2)))
+          for was, now in ((was, now) for was, now, here, there in zip(committed, printed, want, got) if here != there):
+              if None not in (annotation(was), annotation(now)) and annotation(was) != annotation(now):
+                  print(f"{name}: and that line's timing annotation is not the only thing that moved: committed {annotation(was)}, this run {annotation(now)}")
+          raise SystemExit(1)
+          COMPARE
+          done
+          exit "${status}"
 
+      - name: Upload the reproduced record outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-stage1-records
+          path: |
+            /tmp/coble_isotropic_orbits.out
+            /tmp/coble_plane-half-f2.out
+            /tmp/coble_I18_vinberg-chamber.out
+            /tmp/coxiter-I18.out
+          if-no-files-found: warn
+
+      - name: Upload the consumer's pytest report log and JUnit file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consumer-report-${{ github.job }}
+          path: |
+            /repos/sage-extensions/tests/.report/
+            ${{ github.workspace }}/tests/.report/
+          retention-days: 90
+          if-no-files-found: warn
+          include-hidden-files: true
 
   consumer-contracts:
     needs: publish
@@ -738,71 +735,71 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-    - name: Verify the image embeds the requested patch and base revisions
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
-      run: |
-        test -n "$SAGE_SOURCE_SHA" || {
-          echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
-          exit 1
-        }
-        test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
-        printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
-        printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
-        "$SAGE_BIN" --version
-    - name: Check out public consumer assertions
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/sage-extensions
-        ref: main
-    - name: Trust the checked-out workspace for git
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install the checked-out sage-extensions source
-      run: >-
-        uv pip install --python /sage/.venv/bin/python --no-deps -e .
-    - name: Install the Sage pytest collector plugin
-      uses: actions/checkout@v4
-      with:
-        repository: dzackgarza/ai-review-ci
-        ref: main
-        path: .qc-infra
-    - name: Run lattice-database's owner contracts against the image's packages
-      run: |
-        set -uo pipefail
-        checkout=/repos/sage-extensions
-        git -C "${checkout}" rev-parse HEAD
-        module="${checkout}/tests/lattices/test_lattice_database_owner_contracts.sage"
-        test -f "${module}"
-        /sage/.venv/bin/python -c 'import sage_extensions, sage_julia_bridge; print(sage_extensions.__file__); print(sage_julia_bridge.__file__)'
-        report="${checkout}/tests/.report"
-        mkdir -p "${report}"
-        set +e
-        timeout 1500 /sage/.venv/bin/python -m pytest -o addopts= \
-          --junit-xml="${report}/junit.xml" --report-log="${report}/run.jsonl" \
-          --durations=0 -q -p qc_sage_session "${module}"
-        status=$?
-        set -e
-        if [ "${status}" -eq 124 ]; then
-          echo "the owner contracts did not finish within 1500 s"
-        fi
-        echo "owner contracts exited ${status}"
-        exit "${status}"
+      - name: Verify the image embeds the requested patch and base revisions
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
+        run: |
+          test -n "$SAGE_SOURCE_SHA" || {
+            echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
+            exit 1
+          }
+          test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
+          printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
+          printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
+          "$SAGE_BIN" --version
+      - name: Check out public consumer assertions
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/sage-extensions
+          ref: main
+      - name: Trust the checked-out workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the checked-out sage-extensions source
+        run: >-
+          uv pip install --python /sage/.venv/bin/python --no-deps -e .
+      - name: Install the Sage pytest collector plugin
+        uses: actions/checkout@v4
+        with:
+          repository: dzackgarza/ai-review-ci
+          ref: main
+          path: .qc-infra
+      - name: Run lattice-database's owner contracts against the image's packages
+        run: |
+          set -uo pipefail
+          checkout=/repos/sage-extensions
+          git -C "${checkout}" rev-parse HEAD
+          module="${checkout}/tests/lattices/test_lattice_database_owner_contracts.sage"
+          test -f "${module}"
+          /sage/.venv/bin/python -c 'import sage_extensions, sage_julia_bridge; print(sage_extensions.__file__); print(sage_julia_bridge.__file__)'
+          report="${checkout}/tests/.report"
+          mkdir -p "${report}"
+          set +e
+          timeout 1500 /sage/.venv/bin/python -m pytest -o addopts= \
+            --junit-xml="${report}/junit.xml" --report-log="${report}/run.jsonl" \
+            --durations=0 -q -p qc_sage_session "${module}"
+          status=$?
+          set -e
+          if [ "${status}" -eq 124 ]; then
+            echo "the owner contracts did not finish within 1500 s"
+          fi
+          echo "owner contracts exited ${status}"
+          exit "${status}"
 
-      env:
-        PYTHONPATH: ${{ github.workspace 
-          }}/.qc-infra/tool-artifacts/pytest_plugins
+        env:
+          PYTHONPATH: ${{ github.workspace
+            }}/.qc-infra/tool-artifacts/pytest_plugins
 
-    - name: Upload the consumer's pytest report log and JUnit file
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: consumer-report-${{ github.job }}
-        path: |
-          /repos/sage-extensions/tests/.report/
-          ${{ github.workspace }}/tests/.report/
-        retention-days: 90
-        if-no-files-found: warn
-        include-hidden-files: true
+      - name: Upload the consumer's pytest report log and JUnit file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consumer-report-${{ github.job }}
+          path: |
+            /repos/sage-extensions/tests/.report/
+            ${{ github.workspace }}/tests/.report/
+          retention-days: 90
+          if-no-files-found: warn
+          include-hidden-files: true
 
   consumer-chamber:
     needs: publish
@@ -818,95 +815,95 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-    - name: Verify the image embeds the requested patch and base revisions
-      env:
-        SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
-      run: |
-        test -n "$SAGE_SOURCE_SHA" || {
-          echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
-          exit 1
-        }
-        test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
-        printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
-        printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
-        "$SAGE_BIN" --version
-    - name: Read the I_{1,8} chamber with CoxIter
-      run: |
-        set -euo pipefail
-        record=/repos/research/computations/reports/coble_I18_vinberg-chamber-run.txt
-        test -f "${record}"
-        coxiter="$(command -v coxiter)"
-        echo "coxiter: ${coxiter}"
-        graph="$(mktemp)"
-        /sage/.venv/bin/python - "${record}" "${graph}" <<'GRAPH'
-        import ast
-        import re
-        import sys
+      - name: Verify the image embeds the requested patch and base revisions
+        env:
+          SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
+        run: |
+          test -n "$SAGE_SOURCE_SHA" || {
+            echo "consumer checks on a named image need expected_source_revision: no publish ran to supply the source revision"
+            exit 1
+          }
+          test "$(cat /sage/.spinor-source-revision)" = "$SAGE_SOURCE_SHA"
+          printf 'spinor patch revision: %s\n' "$(cat /sage/.spinor-source-revision)"
+          printf 'Sage build base revision: %s\n' "$(cat /sage/.spinor-base-revision)"
+          "$SAGE_BIN" --version
+      - name: Read the I_{1,8} chamber with CoxIter
+        run: |
+          set -euo pipefail
+          record=/repos/research/computations/reports/coble_I18_vinberg-chamber-run.txt
+          test -f "${record}"
+          coxiter="$(command -v coxiter)"
+          echo "coxiter: ${coxiter}"
+          graph="$(mktemp)"
+          /sage/.venv/bin/python - "${record}" "${graph}" <<'GRAPH'
+          import ast
+          import re
+          import sys
 
-        record, destination = sys.argv[1:3]
-        text = open(record, encoding="utf-8").read()
-        walls = re.search(r"^\s*walls:\s*(\d+)", text, re.M)
-        edges = re.search(r"^\s*edges \(i, j, label\):\s*(\[.*\])", text, re.M)
-        assert walls and edges, "the record states no chamber graph"
-        graph = ast.literal_eval(edges.group(1))
-        declared = re.search(r"^\s*label counts:\s*(\{.*\})", text, re.M)
-        assert declared, "the record states no label counts"
-        counted = {}
-        for _, _, label in graph:
-            counted[label] = counted.get(label, 0) + 1
-        assert counted == ast.literal_eval(declared.group(1)), (
-            "the edge list and the label counts disagree: %r vs %r" % (counted, declared.group(1))
-        )
-        rows = [walls.group(1)] + ["%d %d %d" % tuple(edge) for edge in graph]
-        open(destination, "w", encoding="utf-8").write("\n".join(rows) + "\n")
-        GRAPH
-        echo "--- the graph handed to CoxIter"
-        cat "${graph}"
-        set +e
-        "${coxiter}" -v < "${graph}" > /tmp/coxiter-I18.out 2>&1
-        verdict_status=$?
-        set -e
-        echo "coxiter exited ${verdict_status} (its verdict is evidence, not a gate)"
-        cat /tmp/coxiter-I18.out
-        "${coxiter}" -pcm < "${graph}" > /tmp/coxiter-I18-matrix.out 2>&1
-        cat /tmp/coxiter-I18-matrix.out
-        /sage/.venv/bin/python - "${record}" /tmp/coxiter-I18-matrix.out ./coxiter-matrix.checked <<'MATRIX'
-        import ast
-        import re
-        import sys
+          record, destination = sys.argv[1:3]
+          text = open(record, encoding="utf-8").read()
+          walls = re.search(r"^\s*walls:\s*(\d+)", text, re.M)
+          edges = re.search(r"^\s*edges \(i, j, label\):\s*(\[.*\])", text, re.M)
+          assert walls and edges, "the record states no chamber graph"
+          graph = ast.literal_eval(edges.group(1))
+          declared = re.search(r"^\s*label counts:\s*(\{.*\})", text, re.M)
+          assert declared, "the record states no label counts"
+          counted = {}
+          for _, _, label in graph:
+              counted[label] = counted.get(label, 0) + 1
+          assert counted == ast.literal_eval(declared.group(1)), (
+              "the edge list and the label counts disagree: %r vs %r" % (counted, declared.group(1))
+          )
+          rows = [walls.group(1)] + ["%d %d %d" % tuple(edge) for edge in graph]
+          open(destination, "w", encoding="utf-8").write("\n".join(rows) + "\n")
+          GRAPH
+          echo "--- the graph handed to CoxIter"
+          cat "${graph}"
+          set +e
+          "${coxiter}" -v < "${graph}" > /tmp/coxiter-I18.out 2>&1
+          verdict_status=$?
+          set -e
+          echo "coxiter exited ${verdict_status} (its verdict is evidence, not a gate)"
+          cat /tmp/coxiter-I18.out
+          "${coxiter}" -pcm < "${graph}" > /tmp/coxiter-I18-matrix.out 2>&1
+          cat /tmp/coxiter-I18-matrix.out
+          /sage/.venv/bin/python - "${record}" /tmp/coxiter-I18-matrix.out ./coxiter-matrix.checked <<'MATRIX'
+          import ast
+          import re
+          import sys
 
-        record, printed, destination = sys.argv[1:4]
-        text = open(record, encoding="utf-8").read()
-        walls = int(re.search(r"^\s*walls:\s*(\d+)", text, re.M).group(1))
-        edges = ast.literal_eval(re.search(r"^\s*edges \(i, j, label\):\s*(\[.*\])", text, re.M).group(1))
-        expected = [[1 if i == j else 2 for j in range(walls)] for i in range(walls)]
-        for first, second, label in edges:
-            expected[first - 1][second - 1] = expected[second - 1][first - 1] = label
-        rows = [
-            [int(entry) for entry in line.split(",")]
-            for line in open(printed, encoding="utf-8")
-            if re.fullmatch(r"[0-9]+(,[0-9]+)+", line.strip())
-        ]
-        assert rows, "CoxIter printed no Coxeter matrix"
-        assert rows == expected, "the parsed adjacencies are not the record's:\n%r\n%r" % (rows, expected)
-        open(destination, "w", encoding="utf-8").write("checked %d x %d against the record\n" % (walls, walls))
-        print("the parsed labelled adjacencies equal the record's edge list")
-        MATRIX
-        grep -q "Number of vertices: 9" /tmp/coxiter-I18.out
-        grep -q "Guessed dimension: 8" /tmp/coxiter-I18.out
-        echo "CoxIter read the nine-wall chamber of ${record}: labelled adjacencies equal to its edge list"
+          record, printed, destination = sys.argv[1:4]
+          text = open(record, encoding="utf-8").read()
+          walls = int(re.search(r"^\s*walls:\s*(\d+)", text, re.M).group(1))
+          edges = ast.literal_eval(re.search(r"^\s*edges \(i, j, label\):\s*(\[.*\])", text, re.M).group(1))
+          expected = [[1 if i == j else 2 for j in range(walls)] for i in range(walls)]
+          for first, second, label in edges:
+              expected[first - 1][second - 1] = expected[second - 1][first - 1] = label
+          rows = [
+              [int(entry) for entry in line.split(",")]
+              for line in open(printed, encoding="utf-8")
+              if re.fullmatch(r"[0-9]+(,[0-9]+)+", line.strip())
+          ]
+          assert rows, "CoxIter printed no Coxeter matrix"
+          assert rows == expected, "the parsed adjacencies are not the record's:\n%r\n%r" % (rows, expected)
+          open(destination, "w", encoding="utf-8").write("checked %d x %d against the record\n" % (walls, walls))
+          print("the parsed labelled adjacencies equal the record's edge list")
+          MATRIX
+          grep -q "Number of vertices: 9" /tmp/coxiter-I18.out
+          grep -q "Guessed dimension: 8" /tmp/coxiter-I18.out
+          echo "CoxIter read the nine-wall chamber of ${record}: labelled adjacencies equal to its edge list"
 
-    - name: Upload the consumer's pytest report log and JUnit file
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: consumer-report-${{ github.job }}
-        path: |
-          /repos/sage-extensions/tests/.report/
-          ${{ github.workspace }}/tests/.report/
-        retention-days: 90
-        if-no-files-found: warn
-        include-hidden-files: true
+      - name: Upload the consumer's pytest report log and JUnit file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consumer-report-${{ github.job }}
+          path: |
+            /repos/sage-extensions/tests/.report/
+            ${{ github.workspace }}/tests/.report/
+          retention-days: 90
+          if-no-files-found: warn
+          include-hidden-files: true
 
   no-runtime:
     needs: publish
@@ -915,43 +912,43 @@ jobs:
     permissions:
       contents: read
     steps:
-    - name: Check out the provisioning script
-      uses: actions/checkout@v4
-      with:
-        sparse-checkout: docker
-    - name: Free the runner's disk
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-        df -h /
-    - name: Install bubblewrap
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y bubblewrap
-    - name: Probe unprivileged user namespaces
-      id: runtime
-      run: |
-        if bwrap --ro-bind / / --proc /proc --dev /dev --unshare-user --unshare-pid -- /bin/true; then
-          echo "supported=true" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-        echo "supported=false" >> "$GITHUB_OUTPUT"
-        {
-          echo "### No-runtime check skipped"
-          echo ""
-          echo "This runner does not permit unprivileged user namespaces, so the image"
-          echo "cannot be run here without a container runtime. The job does not change"
-          echo "host policy. The image build's own check and the container consumer job"
-          echo "remain the gate."
-        } >> "$GITHUB_STEP_SUMMARY"
-        echo "::warning::runner does not permit unprivileged user namespaces; no-runtime check skipped"
-    - name: Fetch and check the image with no container runtime
-      if: steps.runtime.outputs.supported == 'true'
-      env:
-        IMAGE: ${{ github.repository_owner }}/sage
-        IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
-      run: |
-        ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" fetch
-        ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" check
+      - name: Check out the provisioning script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: docker
+      - name: Free the runner's disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+      - name: Probe unprivileged user namespaces
+        id: runtime
+        run: |
+          if bwrap --ro-bind / / --proc /proc --dev /dev --unshare-user --unshare-pid -- /bin/true; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "supported=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "### No-runtime check skipped"
+            echo ""
+            echo "This runner does not permit unprivileged user namespaces, so the image"
+            echo "cannot be run here without a container runtime. The job does not change"
+            echo "host policy. The image build's own check and the container consumer job"
+            echo "remain the gate."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::runner does not permit unprivileged user namespaces; no-runtime check skipped"
+      - name: Fetch and check the image with no container runtime
+        if: steps.runtime.outputs.supported == 'true'
+        env:
+          IMAGE: ${{ github.repository_owner }}/sage
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+        run: |
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" fetch
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" check
 
   zstd-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.zstd_probe
@@ -961,34 +958,34 @@ jobs:
       contents: read
       packages: write
     steps:
-    - uses: docker/setup-buildx-action@v3
-    - uses: docker/login-action@v3
-      with:
-        registry: ghcr.io
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    - name: Build and push a zstd-compressed probe
-      env:
-        IMAGE: ghcr.io/${{ github.repository_owner }}/sage:zstd-probe
-      run: |
-        set -eu
-        printf 'FROM debian:trixie\nRUN printf "zstd probe ok\\n" > /probe.txt\n' > "${RUNNER_TEMP}/Dockerfile.zstd-probe"
-        cat "${RUNNER_TEMP}/Dockerfile.zstd-probe"
-        docker buildx build \
-          --file "${RUNNER_TEMP}/Dockerfile.zstd-probe" \
-          --tag "${IMAGE}" \
-          --output type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true \
-          "${RUNNER_TEMP}"
-    - name: Show the layer media types it published
-      env:
-        IMAGE: ghcr.io/${{ github.repository_owner }}/sage:zstd-probe
-      run: |
-        set -eu
-        digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${IMAGE}")"
-        echo "manifest ${digest}"
-        docker buildx imagetools inspect --raw "${IMAGE}@${digest}" | tr ',' '\n' | grep -E 'mediaType|"size"'
-        docker buildx imagetools inspect --raw "${IMAGE}@${digest}" | grep -q 'tar\+zstd'
-        echo "a zstd layer was published"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push a zstd-compressed probe
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/sage:zstd-probe
+        run: |
+          set -eu
+          printf 'FROM debian:trixie\nRUN printf "zstd probe ok\\n" > /probe.txt\n' > "${RUNNER_TEMP}/Dockerfile.zstd-probe"
+          cat "${RUNNER_TEMP}/Dockerfile.zstd-probe"
+          docker buildx build \
+            --file "${RUNNER_TEMP}/Dockerfile.zstd-probe" \
+            --tag "${IMAGE}" \
+            --output type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true \
+            "${RUNNER_TEMP}"
+      - name: Show the layer media types it published
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/sage:zstd-probe
+        run: |
+          set -eu
+          digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${IMAGE}")"
+          echo "manifest ${digest}"
+          docker buildx imagetools inspect --raw "${IMAGE}@${digest}" | tr ',' '\n' | grep -E 'mediaType|"size"'
+          docker buildx imagetools inspect --raw "${IMAGE}@${digest}" | grep -q 'tar\+zstd'
+          echo "a zstd layer was published"
 
   zstd-pull:
     needs: zstd-probe
@@ -1004,8 +1001,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-    - name: Read the probe file from inside a container of the zstd image
-      run: |
-        set -eu
-        test "$(cat /probe.txt)" = "zstd probe ok"
-        echo "the runner pulled a zstd-compressed layer and started a container from it"
+      - name: Read the probe file from inside a container of the zstd image
+        run: |
+          set -eu
+          test "$(cat /probe.txt)" = "zstd probe ok"
+          echo "the runner pulled a zstd-compressed layer and started a container from it"
