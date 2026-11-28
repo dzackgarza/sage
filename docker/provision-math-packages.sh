@@ -8,7 +8,8 @@ apt-get install -y --no-install-recommends \
     r-cran-tidyverse \
     octave \
     coinor-cbc \
-    coinor-clp
+    coinor-clp \
+    libeigen3-dev
 
 export SAGE_ROOT=/sage
 export SAGE_LOCAL=/sage/.venv
@@ -40,7 +41,9 @@ install_sage_package() {
     version=$(cat "$package_dir/package-version.txt")
     tarball=$(sed -n 's/^tarball=//p' "$package_dir/checksums.ini")
     upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
-    if [[ -n "$upstream_url" ]]; then
+    if [[ "$name" == mcqd ]]; then
+        source=https://gitlab.com/janezkonc/mcqd/-/archive/v1.0.0/mcqd-v1.0.0.tar.bz2
+    elif [[ -n "$upstream_url" ]]; then
         source=${upstream_url//VERSION/$version}
     else
         source=${tarball//VERSION/$version}
@@ -54,6 +57,9 @@ install_sage_package() {
     source_dir="$build_dir/src"
     mkdir -p "$source_dir"
     tar -xf "$archive" -C "$source_dir" --strip-components=1
+    if [[ "$name" == mcqd ]]; then
+        cp "$package_dir/CMakeLists.txt" "$source_dir/CMakeLists.txt"
+    fi
     export PKG_NAME=$name
     (
         cd "$build_dir"
@@ -65,6 +71,19 @@ install_sage_package() {
 for package in sirocco mcqd tdlib meataxe libsemigroups lrcalc nauty gap3; do
     install_sage_package "$package"
 done
+
+export GMP_INCDIR=/usr/include
+export BOOST_INCDIR=/usr/include
+export EIGEN_PATH=/usr/include/eigen3
+export GMP_CXX_LINK="-lgmpxx -lgmp"
+export BOOST_LINK=
+export NAUTY_INCLUDE=-I/sage/.venv/include/nauty
+export NAUTY_LINK=/sage/.venv/lib/libnauty.a
+for source_dir in src_indefinite src_spectra; do
+    make -C "/repos/polyhedral_common/$source_dir" -j2
+    find "/repos/polyhedral_common/$source_dir" -maxdepth 1 -type f -executable -name 'INDEF_*' -exec cp {} /usr/local/bin/ \;
+done
+cp /repos/polyhedral_common/src_spectra/ComputeChromaticLowerBounds /usr/local/bin/
 
 for package in kbmag caratinterface; do
     (
