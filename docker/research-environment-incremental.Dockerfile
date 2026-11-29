@@ -46,6 +46,7 @@ RUN --mount=type=cache,target=/ccache \
     echo "mathlib head is resolved during Lean provisioning" \
  && just research-environment-venv
 COPY meson.build meson.options conftest.py configure.ac VERSION.txt tox.ini /sage/
+COPY tools/bootstrap-docs.py /sage/tools/bootstrap-docs.py
 COPY src /sage/src
 COPY subprojects /sage/subprojects
 RUN --mount=type=cache,target=/ccache \
