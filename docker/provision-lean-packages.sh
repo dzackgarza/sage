@@ -37,15 +37,15 @@ if [ "${#image_revision}" -ne 40 ]; then
 fi
 
 recorded_revision=""
+project_head=""
 if [ -f "${record}" ]; then
     recorded_revision="$(record_field revision)"
+    project_head="$(git_head "${project}")"
 fi
 recorded_toolchain=""
 if [ -f "${record}" ] && [ -n "${recorded_revision}" ]; then
     recorded_toolchain="$(record_field toolchain)"
 fi
-
-project_head="$(git_head "${project}")"
 if [ "${recorded_revision}" = "${image_revision}" ]; then
     if [ "${project_head}" != "${image_revision}" ]; then
         printf 'error: %s is at %s, not the %s its record names; the image does not carry one built project\n' \
