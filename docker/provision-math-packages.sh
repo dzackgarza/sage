@@ -63,7 +63,7 @@ install_sage_package() {
     elif [[ "$name" == nauty ]]; then
         source="https://pallini.di.uniroma1.it/nauty${version//./_}.tar.gz"
     elif [[ "$name" == gap3 ]]; then
-        source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
+        source=https://github.com/jmichel7/gap3-jm/archive/refs/heads/master.tar.gz
     elif [[ -n "$upstream_url" ]]; then
         source=${upstream_url//VERSION/$version}
     else
@@ -73,6 +73,7 @@ install_sage_package() {
     printf 'Downloading %s from %s\n' "$name" "$source"
     curl -fsSL "$source" --output "$archive"
     build_dir=$(mktemp -d)
+    cp "$package_dir/package-version.txt" "$build_dir/package-version.txt"
     source_dir="$build_dir/src"
     mkdir -p "$source_dir"
     tar -xf "$archive" -C "$source_dir" --strip-components=1
