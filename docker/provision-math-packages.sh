@@ -12,6 +12,7 @@ apt-get install -y --no-install-recommends \
     libeigen3-dev \
     autoconf \
     automake \
+    autotools-dev \
     libtool \
     zstd
 
@@ -37,6 +38,9 @@ export FCFLAGS=
 export F77FLAGS=
 
 source /sage/build/bin/sage-dist-helpers
+
+mkdir -p /sage/config
+cp /usr/share/misc/config.guess /usr/share/misc/config.sub /sage/config/
 
 install_sage_package() {
     local name=$1
