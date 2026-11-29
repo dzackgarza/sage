@@ -50,7 +50,7 @@ install_sage_package() {
     tarball=$(sed -n 's/^tarball=//p' "$package_dir/checksums.ini")
     upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
     if [[ "$name" == mcqd ]]; then
-        source=https://mirror.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
+        source=https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
     elif [[ "$name" == gap3 ]]; then
         source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
     elif [[ -n "$upstream_url" ]]; then
