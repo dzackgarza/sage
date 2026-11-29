@@ -53,7 +53,7 @@ while read -r url; do
         fi
     done
     git -C "${checkout}" checkout --quiet -B "${branch}" "${commit}"
-    git -C "${checkout}" submodule --quiet update --init --recursive
+    git -C "${checkout}" -c 'url.https://github.com/.insteadOf=git@github.com:' submodule --quiet update --init --recursive
     for file in lake-manifest.json lean-toolchain; do
         if [ -f "${metadata_backup}/${file}" ]; then
             mv "${metadata_backup}/${file}" "${checkout}/${file}"
