@@ -213,11 +213,11 @@ reason `#9` was first answered with a reduced tag and then corrected: importing
 
 A consumer job's pull is therefore the whole image, and `#9` is about making that
 pull cheap without removing anything: layer compression (zstd, which decompresses
-several times faster than gzip), a layer layout in which a source push changes only
-small layers (which is what `docker/research-environment-incremental.Dockerfile`
-does), and the runner's pull concurrency. Each is measured on the research README
-example job's "Initialize containers" time, against a `:develop` of identical
-content; the numbers belong in `results/`, not here.
+several times faster than gzip), stage-local source copies, and the runner's pull
+concurrency. Each Dockerfile copies only each stage's inputs before that stage, so a
+provisioning change does not invalidate earlier work. The complete Sage checkout is
+copied after the heavyweight stages. The other measurements belong in `results/`,
+not here.
 
 ## Provisioning an image that is already unpacked
 

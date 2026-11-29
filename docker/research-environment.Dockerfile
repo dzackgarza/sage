@@ -241,7 +241,7 @@ RUN set -eu; \
 ENV SAGE_BIN=/sage/.venv/bin/sage
 ENV PATH=/sage/.venv/bin:$PATH
 
-COPY . /sage
+COPY pyproject.toml uv.lock justfile /sage/
 
 ENV CCACHE_DIR=/ccache
 
@@ -254,12 +254,20 @@ RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-ini
 RUN --mount=type=cache,target=/ccache \
     echo "mathlib head is resolved during Lean provisioning" \
  && just research-environment-venv
+COPY meson.build meson.options conftest.py configure.ac VERSION.txt tox.ini /sage/
+COPY src /sage/src
+COPY subprojects /sage/subprojects
 RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
 
+COPY docker/install-research-repositories.sh /sage/docker/
+COPY docker/research-repositories.txt /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
+COPY docker/provision-lean-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-lean \
  && rm -rf /root/.cache/mathlib
+COPY docker/provision-math-packages.sh /sage/docker/
+COPY docker/test_math_environment.py /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-math
 RUN --mount=type=cache,target=/ccache \
     just research-environment-pip-check && ccache --show-stats
@@ -283,6 +291,8 @@ RUN set -eu; \
     find /opt/julia-depot -newer /tmp/before-kernels -exec chmod a+rX {} +; \
     rm /tmp/before-kernels; \
     jupyter kernelspec list
+
+COPY . /sage
 
 FROM scratch AS lock
 COPY --from=environment /sage/uv.lock /uv.lock
