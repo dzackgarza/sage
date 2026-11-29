@@ -9,7 +9,8 @@ apt-get install -y --no-install-recommends \
     octave \
     coinor-cbc \
     coinor-clp \
-    libeigen3-dev
+    libeigen3-dev \
+    zstd
 
 export SAGE_ROOT=/sage
 export SAGE_LOCAL=/sage/.venv
@@ -49,7 +50,7 @@ install_sage_package() {
     tarball=$(sed -n 's/^tarball=//p' "$package_dir/checksums.ini")
     upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
     if [[ "$name" == mcqd ]]; then
-        source=https://gitlab.com/janezkonc/mcqd/-/archive/v1.0.0/mcqd-v1.0.0.tar.bz2
+        source=https://mirror.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
     elif [[ "$name" == gap3 ]]; then
         source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
     elif [[ -n "$upstream_url" ]]; then
@@ -67,6 +68,7 @@ install_sage_package() {
     mkdir -p "$source_dir"
     tar -xf "$archive" -C "$source_dir" --strip-components=1
     if [[ "$name" == mcqd ]]; then
+        tar -xf "$source_dir/mcqd-v1.0.0.tar.gz" -C "$source_dir" --strip-components=1
         cp "$package_dir/CMakeLists.txt" "$source_dir/CMakeLists.txt"
     fi
     export PKG_NAME=$name
