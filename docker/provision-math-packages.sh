@@ -99,6 +99,9 @@ install_sage_package() {
                 export CFLAGS=-fgnu89-inline
             fi
             source "$package_dir/spkg-install.in"
+            if [[ "$name" == nauty ]]; then
+                cp "$source_dir"/*.h /sage/.venv/include/nauty/
+            fi
         )
     fi
     rm -rf "$build_dir" "$archive"
