@@ -10,6 +10,9 @@ apt-get install -y --no-install-recommends \
     coinor-cbc \
     coinor-clp \
     libeigen3-dev \
+    autoconf \
+    automake \
+    libtool \
     zstd
 
 export SAGE_ROOT=/sage
