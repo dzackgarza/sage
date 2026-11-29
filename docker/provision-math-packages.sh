@@ -99,6 +99,9 @@ install_sage_package() {
             if [[ "$name" == meataxe ]]; then
                 export CFLAGS=-fgnu89-inline
             fi
+            if [[ "$name" == gap3 ]]; then
+                export MAKE='make -j2 linux'
+            fi
             source "$package_dir/spkg-install.in"
             if [[ "$name" == nauty ]]; then
                 cp "$source_dir"/*.h /sage/.venv/include/nauty/

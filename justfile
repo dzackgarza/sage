@@ -42,8 +42,8 @@ research-environment-sage:
     )
     if [ ! -f "${sage_build_path}/meson-private/coredata.dat" ]; then
         meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}"
-    elif [ "$(meson introspect --buildoptions "${sage_build_path}" | python -c 'import json, sys; print(next(o["value"] for o in json.load(sys.stdin) if o["name"] == "prefix"))')" != "${sage_environment}" ]; then
-        meson configure "${sage_build_path}" --prefix "${sage_environment}" -Dpython.install_env=prefix
+    else
+        meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}" --reconfigure
     fi
     meson compile -C "${sage_build_path}"
     meson install -C "${sage_build_path}"
