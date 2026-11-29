@@ -51,6 +51,8 @@ install_sage_package() {
     upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
     if [[ "$name" == mcqd ]]; then
         source=https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
+    elif [[ "$name" == tdlib ]]; then
+        source=https://codeberg.org/freetdi/treedec/archive/0.9.3.tar.gz
     elif [[ "$name" == gap3 ]]; then
         source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
     elif [[ -n "$upstream_url" ]]; then
@@ -80,6 +82,9 @@ install_sage_package() {
     else
         (
             cd "$build_dir"
+            if [[ "$name" == tdlib ]]; then
+                (cd "$source_dir" && ./bootstrap)
+            fi
             source "$package_dir/spkg-install.in"
         )
     fi
