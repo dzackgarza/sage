@@ -59,10 +59,8 @@ install_sage_package() {
         source=${tarball//VERSION/$version}
     fi
     archive=/tmp/${tarball//VERSION/$version}
-    (
-        cd "$package_dir"
-        /sage/build/bin/sage-download-file --allow-upstream "$source" "$archive"
-    )
+    printf 'Downloading %s from %s\n' "$name" "$source"
+    curl -fsSL "$source" --output "$archive"
     build_dir=$(mktemp -d)
     source_dir="$build_dir/src"
     mkdir -p "$source_dir"
