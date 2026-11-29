@@ -100,7 +100,7 @@ install_sage_package() {
                 export CFLAGS=-fgnu89-inline
             fi
             if [[ "$name" == gap3 ]]; then
-                export MAKE='make -j2 linux'
+                make -C "$source_dir/src" -j2 linux
             fi
             source "$package_dir/spkg-install.in"
             if [[ "$name" == nauty ]]; then
