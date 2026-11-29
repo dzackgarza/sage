@@ -88,6 +88,9 @@ install_sage_package() {
             if [[ "$name" == tdlib ]]; then
                 (cd "$source_dir" && ./bootstrap)
             fi
+            if [[ "$name" == meataxe ]]; then
+                export CFLAGS=-fgnu89-inline
+            fi
             source "$package_dir/spkg-install.in"
         )
     fi
