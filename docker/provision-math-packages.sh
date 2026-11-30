@@ -103,6 +103,9 @@ install_sage_package() {
                 make -C "$source_dir/src" -j2 linux
             fi
             source "$package_dir/spkg-install.in"
+            if [[ "$name" == gap3 ]]; then
+                sed -i "s|^GAP_DIR=.*|GAP_DIR=$INSTALL_DIR|" "$SAGE_LOCAL/bin/gap3"
+            fi
             if [[ "$name" == nauty ]]; then
                 cp "$source_dir"/*.h /sage/.venv/include/nauty/
             fi

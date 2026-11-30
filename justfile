@@ -43,7 +43,7 @@ research-environment-sage:
     if [ ! -f "${sage_build_path}/meson-private/coredata.dat" ]; then
         meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}"
     else
-        meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}" --reconfigure
+        meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}" --clearcache --reconfigure
     fi
     meson compile -C "${sage_build_path}"
     meson install -C "${sage_build_path}"
