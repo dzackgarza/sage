@@ -89,3 +89,14 @@ test-commit:
 
 test-push:
     @just -f ~/ai-review-ci/justfiles/sage.just -d . test-push
+
+[doc("Install or refresh the OpenMath OS worker tools.")]
+setup-openmath-os:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! -e "$HOME/ai/.git" ]]; then
+        git clone --depth 1 --single-branch --branch main https://github.com/dzackgarza/ai.git "$HOME/ai"
+    else
+        git -C "$HOME/ai" pull --ff-only
+    fi
+    REPO="$HOME/ai" just -f "$HOME/ai/justfile" setup-openmath-os
