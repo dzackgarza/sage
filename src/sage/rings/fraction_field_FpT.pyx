@@ -40,12 +40,14 @@ class FpT(FractionField_1poly_field):
     """
     INTEGER_LIMIT = INTEGER_MOD_INT32_LIMIT
 
-    def __init__(self, R, names=None):  # we include names so that one can use the syntax K.<t> = FpT(GF(5)['t']).  It's actually ignored
+    def __init__(self, R, names=None):
         """
         INPUT:
 
         - ``R`` -- a dense polynomial ring over a finite field of prime order
           `p` with `2 < p < 2^{16}`
+
+        - ``names`` -- ignored; allows the syntax ``K.<t> = FpT(GF(5)['t'])``
 
         EXAMPLES::
 
@@ -127,6 +129,43 @@ cdef class FpTElement(FieldElement):
             sage: R.<t> = FpT(GF(5)['t'])
             sage: R(7)
             2
+
+        TESTS::
+
+            sage: K = GF(5)['t'].fraction_field()
+            sage: K(QQ(1)/2)
+            3
+            sage: K(QQ(1)/5)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
+            sage: A = PolynomialRing(K, 'x')
+            sage: A(QQ(1)/5)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
+            sage: from sage.rings.fraction_field_FpT import FpTElement
+            sage: FpTElement(K, 1, 0, reduce=False)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
+            sage: FpTElement(K, 0, 0)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
+            sage: R = K.ring_of_integers()
+            sage: FpTElement(K, R.one(), R.zero(), coerce=False, reduce=False)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
+            sage: K.coerce_map_from(GF(5))(GF(5)(1), R.zero(), reduce=False)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
+            sage: K.coerce_map_from(ZZ)(ZZ(1), R.zero(), reduce=False)
+            Traceback (most recent call last):
+            ...
+            ZeroDivisionError: fraction has denominator 0
         """
         super().__init__(parent)
         if coerce:
@@ -378,7 +417,7 @@ cdef class FpTElement(FieldElement):
 
         The ordering is arbitrary, but it is an ordering, and it is
         consistent between runs.  It has nothing to do with the
-        algebra structure.
+        algebra structure. The fractions being compared are normalized.
 
         TESTS::
 
@@ -417,7 +456,6 @@ cdef class FpTElement(FieldElement):
             sage: t + 1 < t^2
             True
         """
-        # They are normalized.
         cdef int j = sage_cmp_nmod_poly_t(self._numer, (<FpTElement>other)._numer)
         if j:
             return rich_to_bool(op, j)
@@ -499,7 +537,7 @@ cdef class FpTElement(FieldElement):
         cdef FpTElement other = <FpTElement>_other
         cdef FpTElement x = self._new_c()
         nmod_poly_mul(x._numer, self._numer, other._denom)
-        nmod_poly_mul(x._denom, self._denom, other._numer)  # use x._denom as a temp
+        nmod_poly_mul(x._denom, self._denom, other._numer)
         nmod_poly_add(x._numer, x._numer, x._denom)
         nmod_poly_mul(x._denom, self._denom, other._denom)
         normalize(x._numer, x._denom, self.p)
@@ -521,7 +559,7 @@ cdef class FpTElement(FieldElement):
         cdef FpTElement other = <FpTElement>_other
         cdef FpTElement x = self._new_c()
         nmod_poly_mul(x._numer, self._numer, other._denom)
-        nmod_poly_mul(x._denom, self._denom, other._numer)  # use x._denom as a temp
+        nmod_poly_mul(x._denom, self._denom, other._numer)
         nmod_poly_sub(x._numer, x._numer, x._denom)
         nmod_poly_mul(x._denom, self._denom, other._denom)
         normalize(x._numer, x._denom, self.p)
@@ -608,6 +646,9 @@ cdef class FpTElement(FieldElement):
 
         - We always leave the denominator monic.
 
+        - The normalized zero has denominator 1. Equal monic numerator and
+          denominator must both be 1, since the fraction is reduced.
+
         - We progress through the elements with both numerator and denominator monic, and with the denominator less than the numerator.
           For each such, we output all the scalar multiples of it, then all of the scalar multiples of its inverse.
 
@@ -662,43 +703,35 @@ cdef class FpTElement(FieldElement):
         cdef long a, lead
         cdef nmod_poly_t g
         if nmod_poly_degree(self._numer) == -1:
-            # self should be normalized, so denom == 1
             nmod_poly_set_coeff_ui(next._numer, 0, 1)
             return next
         lead = nmod_poly_leading(next._numer)
         if lead < self.p - 1:
             a = mod_inverse_int(lead, self.p)
-            # no overflow since self.p < 2^16
             a = a * (lead + 1) % self.p
             nmod_poly_scalar_mul_nmod(next._numer, next._numer, a)
         else:
             a = mod_inverse_int(lead, self.p)
             nmod_poly_scalar_mul_nmod(next._numer, next._numer, a)
-            # now both next._numer and next._denom are monic.  We figure out which is lexicographically bigger:
             a = nmod_poly_cmp(next._numer, next._denom)
             if a == 0:
-                # next._numer and next._denom are relatively prime, so they're both 1.
                 nmod_poly_inc(next._denom, True)
                 return next
             nmod_poly_set(next._denom, next._numer)
             nmod_poly_set(next._numer, self._denom)
             if a < 0:
-                # since next._numer is smaller, we flip and return the inverse.
                 return next
             elif a > 0:
-                # since next._numer is bigger, we're in the flipped phase.  We flip back, and increment the numerator (until we reach the denominator).
                 nmod_poly_init(g, self.p)
                 try:
                     while True:
                         nmod_poly_inc(next._numer, True)
                         if nmod_poly_equal(next._numer, next._denom):
-                            # Since we've reached the denominator, we reset the numerator to 1 and increment the denominator.
                             nmod_poly_inc(next._denom, True)
                             nmod_poly_zero(next._numer)
                             nmod_poly_set_coeff_ui(next._numer, 0, 1)
                             break
                         else:
-                            # otherwise, we keep incrementing until we have a relatively prime numerator.
                             nmod_poly_gcd(g, next._numer, next._denom)
                             if nmod_poly_is_one(g):
                                 break
@@ -710,7 +743,9 @@ cdef class FpTElement(FieldElement):
         """
         Return the square root of ``self``, or ``None``.
 
-        Differs from sqrt() by not raising an exception.
+        Differs from sqrt() by not raising an exception. The returned root has
+        monic denominator and the smaller of the two possible leading
+        numerator coefficients.
 
         TESTS::
 
@@ -759,13 +794,11 @@ cdef class FpTElement(FieldElement):
         nmod_poly_init(numer, self.p)
 
         if nmod_poly_sqrt(numer, self._numer) and nmod_poly_sqrt(denom, self._denom):
-            # Make denominator monic
             a = nmod_poly_leading(denom)
             if a != 1:
                 a = mod_inverse_int(a, self.p)
                 nmod_poly_scalar_mul_nmod(numer, numer, a)
                 nmod_poly_scalar_mul_nmod(denom, denom, a)
-            # Choose numerator with smaller leading coefficient
             a = nmod_poly_leading(numer)
             if a > self.p - a:
                 nmod_poly_neg(numer, numer)
@@ -930,8 +963,6 @@ cdef class FpT_iter:
             ....:         print(a); break
             2*t/(t + 3)
         """
-        # if degree is None:
-        #     raise NotImplementedError
         self.parent = parent
         self.cur = start
         self.degree = -2 if degree is None else degree
@@ -1198,19 +1229,16 @@ cdef class Polyring_FpT_coerce(RingHomomorphism):
         nmod_poly_init(ans._denom, ans.p)
         nmod_poly_set(ans._numer, &x.x)
         if len(args) == 0:
-            nmod_poly_set_coeff_ui(ans._denom, 0, 1)  # No need to normalize
+            nmod_poly_set_coeff_ui(ans._denom, 0, 1)
         elif len(args) == 1:
             y = args[0]
             if isinstance(y, Integer):
                 r = mpz_fdiv_ui((<Integer>y).value, self.p)
                 nmod_poly_set_coeff_ui(ans._denom, 0, r)
             else:
-                # could use the coerce keyword being set to False to not check this...
                 if not (isinstance(y, Element) and y.parent() is self.domain()):
-                    # We could special case integers and GF(p) elements here.
                     y = self.domain()(y)
                 nmod_poly_set(ans._denom, &((<Polynomial_zmod_flint?>y).x))
-            # Normalize the fraction, checking for division by zero
             if nmod_poly_is_zero(ans._denom):
                 raise ZeroDivisionError('fraction has denominator 0')
             if kwds.get('reduce', True):
@@ -1504,9 +1532,7 @@ cdef class Fp_FpT_coerce(RingHomomorphism):
                 nmod_poly_set_coeff_ui(ans._denom, 0, r)
             else:
                 R = ans._parent.ring_of_integers()
-                # could use the coerce keyword being set to False to not check this...
                 if not (isinstance(y, Element) and y.parent() is R):
-                    # We could special case integers and GF(p) elements here.
                     y = R(y)
                 nmod_poly_set(ans._denom, &((<Polynomial_zmod_flint?>y).x))
         else:
@@ -1829,9 +1855,7 @@ cdef class ZZ_FpT_coerce(RingHomomorphism):
                 nmod_poly_set_coeff_ui(ans._denom, 0, r)
             else:
                 R = ans._parent.ring_of_integers()
-                # could use the coerce keyword being set to False to not check this...
                 if not (isinstance(y, Element) and y.parent() is R):
-                    # We could special case integers and GF(p) elements here.
                     y = R(y)
                 nmod_poly_set(ans._denom, &((<Polynomial_zmod_flint?>y).x))
         else:
@@ -1907,7 +1931,6 @@ cdef inline bint normalize(nmod_poly_t numer, nmod_poly_t denom, long p) noexcep
         nmod_poly_init_preinv(g, p, numer.mod.ninv)
         nmod_poly_gcd(g, numer, denom)
         if nmod_poly_degree(g) != 0:
-            # Divide knowing divisible by? Can we get these quotients as a byproduct of the gcd?
             nmod_poly_div(numer, numer, g)
             nmod_poly_div(denom, denom, g)
             changed = True
@@ -1981,9 +2004,6 @@ cdef bint nmod_poly_sqrt_check(nmod_poly_t poly) noexcept:
     """
     Quick check to see if ``poly`` could possibly be a square.
     """
-    # We could use Sage's jacobi_int which is for 32 bits integers rather
-    # than FLINT's n_jacobi which is for longs as the FpT class is crafted
-    # for primes 2 < p < 2^16
     return (nmod_poly_degree(poly) % 2 == 0
             and n_jacobi(nmod_poly_leading(poly), poly.mod.n) == 1
             and n_jacobi(nmod_poly_get_coeff_ui(poly, 0), poly.mod.n) != -1)
@@ -1999,28 +2019,29 @@ def unpickle_FpT_element(K, numer, denom):
         sage: R.<t> = GF(13)['t']
         sage: unpickle_FpT_element(Frac(R), t+1, t)
         (t + 1)/t
+        sage: unpickle_FpT_element(Frac(R), R.one(), R.zero())
+        Traceback (most recent call last):
+        ...
+        ZeroDivisionError: fraction has denominator 0
     """
     return FpTElement(K, numer, denom, coerce=False, reduce=False)
 
 
-#  Somehow this isn't in FLINT, evidently.  It could be moved
-#  elsewhere at some point.
 cdef int sage_cmp_nmod_poly_t(nmod_poly_t L, nmod_poly_t R) noexcept:
     """
     Compare two ``nmod_poly_t`` in a Pythonic way, so this returns `-1`, `0`,
-    or `1`, and is consistent.
+    or `1`, and is consistent. Compare degrees first, then coefficients
+    starting with the constant term.
     """
     cdef int j
     cdef Py_ssize_t i
 
-    # First compare the degrees
     j = nmod_poly_degree(L) - nmod_poly_degree(R)
     if j < 0:
         return -1
     elif j > 0:
         return 1
 
-    # Same degree, so compare coefficients, term by term
     for i in range(nmod_poly_degree(L) + 1):
         j = nmod_poly_get_coeff_ui(L, i) - nmod_poly_get_coeff_ui(R, i)
         if j < 0:
@@ -2028,5 +2049,4 @@ cdef int sage_cmp_nmod_poly_t(nmod_poly_t L, nmod_poly_t R) noexcept:
         elif j > 0:
             return 1
 
-    # Two polynomials are equal
     return 0
