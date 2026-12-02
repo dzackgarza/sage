@@ -10,6 +10,7 @@ apt-get install -y --no-install-recommends \
     coinor-cbc \
     coinor-clp \
     libeigen3-dev \
+    autotools-dev \
     zstd
 
 export SAGE_ROOT=/sage
@@ -32,6 +33,9 @@ export CFLAGS=
 export CXXFLAGS=
 export FCFLAGS=
 export F77FLAGS=
+
+install -d "$SAGE_ROOT/config"
+install -m 755 /usr/share/misc/config.guess /usr/share/misc/config.sub "$SAGE_ROOT/config/"
 
 source /sage/build/bin/sage-dist-helpers
 
