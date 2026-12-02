@@ -171,3 +171,28 @@ def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
     run("bash", "-e", "-c", f"{setup}\nsource {helpers}\nsource {native}")
     output = run(str(prefix / "bin/lrcalc"), "mult", "2", "1", "-", "2", "1")
     assert "(3,2,1)" in output and "(4,2)" in output
+
+
+def test_gap3_native_provisioning_uses_checksummed_archive_and_metadata(tmp_path):
+    import os
+    import shlex
+    import subprocess
+    import tempfile
+
+    repository = Path(__file__).resolve().parents[2]
+    script = (repository / "docker/provision-math-packages.sh").read_text()
+    function = script[script.index("install_sage_package() {"):script.index("\nfor package in")]
+    function = function.replace("/sage/build", shlex.quote(str(repository / "build")))
+    function = function.replace("archive=/tmp/$tarball", 'archive="$TMPDIR/$tarball"')
+    with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
+        root = Path(directory)
+        prefix = root / "install"
+        (prefix / "bin").mkdir(parents=True)
+        environment = os.environ | {"SAGE_ROOT": str(repository), "SAGE_LOCAL": str(prefix), "SAGE_INST_LOCAL": str(prefix), "SAGE_SHARE": str(prefix / "share"), "SAGE_DISTFILES": str(root / "distfiles"), "TMPDIR": directory, "SAGE_SERVER": "", "MAKE": "make -j2", "CC": "gcc", "CFLAGS": ""}
+        result = subprocess.run(["bash", "-e", "-u", "-o", "pipefail", "-c", function + "\ninstall_sage_package gap3"], env=environment, capture_output=True, text=True, timeout=60, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        version = (repository / "build/pkgs/gap3/package-version.txt").read_text().strip()
+        assert (prefix / "gap3/latest").readlink() == Path(f"gap-{version}")
+        result = subprocess.run([str(prefix / "bin/gap3"), "-q"], input='W:=CoxeterGroup("A",2); Print(Size(W),"\\n"); quit;\n', env=environment, capture_output=True, text=True, timeout=30, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "6" in result.stdout.splitlines(), result.stdout
