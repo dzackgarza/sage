@@ -180,6 +180,8 @@ cdef class FpTElement(FieldElement):
             nmod_poly_set_coeff_ui(self._numer, n, a)
         for n, a in enumerate(denom):
             nmod_poly_set_coeff_ui(self._denom, n, a)
+        if nmod_poly_is_zero(self._denom):
+            raise ZeroDivisionError('fraction has denominator 0')
         if reduce:
             normalize(self._numer, self._denom, self.p)
 
@@ -1227,6 +1229,7 @@ cdef class Polyring_FpT_coerce(RingHomomorphism):
         ans.p = self.p
         nmod_poly_init(ans._numer, ans.p)
         nmod_poly_init(ans._denom, ans.p)
+        ans.initialized = True
         nmod_poly_set(ans._numer, &x.x)
         if len(args) == 0:
             nmod_poly_set_coeff_ui(ans._denom, 0, 1)
@@ -1245,7 +1248,6 @@ cdef class Polyring_FpT_coerce(RingHomomorphism):
                 normalize(ans._numer, ans._denom, ans.p)
         else:
             raise TypeError("FpT only supports two positional arguments")
-        ans.initialized = True
         return ans
 
     def section(self):
@@ -1519,6 +1521,7 @@ cdef class Fp_FpT_coerce(RingHomomorphism):
         ans.p = self.p
         nmod_poly_init(ans._numer, ans.p)
         nmod_poly_init(ans._denom, ans.p)
+        ans.initialized = True
         cdef long r
         nmod_poly_set_coeff_ui(ans._numer, 0, x.ivalue)
         if len(args) == 0:
@@ -1527,8 +1530,6 @@ cdef class Fp_FpT_coerce(RingHomomorphism):
             y = args[0]
             if isinstance(y, Integer):
                 r = mpz_fdiv_ui((<Integer>y).value, self.p)
-                if r == 0:
-                    raise ZeroDivisionError
                 nmod_poly_set_coeff_ui(ans._denom, 0, r)
             else:
                 R = ans._parent.ring_of_integers()
@@ -1537,9 +1538,10 @@ cdef class Fp_FpT_coerce(RingHomomorphism):
                 nmod_poly_set(ans._denom, &((<Polynomial_zmod_flint?>y).x))
         else:
             raise ValueError("FpT only supports two positional arguments")
+        if nmod_poly_is_zero(ans._denom):
+            raise ZeroDivisionError('fraction has denominator 0')
         if 'reduce' not in kwds or kwds['reduce']:
             normalize(ans._numer, ans._denom, ans.p)
-        ans.initialized = True
         return ans
 
     def section(self):
@@ -1842,6 +1844,7 @@ cdef class ZZ_FpT_coerce(RingHomomorphism):
         ans.p = self.p
         nmod_poly_init(ans._numer, ans.p)
         nmod_poly_init(ans._denom, ans.p)
+        ans.initialized = True
         cdef long r
         nmod_poly_set_coeff_ui(ans._numer, 0, mpz_fdiv_ui(x.value, self.p))
         if len(args) == 0:
@@ -1850,8 +1853,6 @@ cdef class ZZ_FpT_coerce(RingHomomorphism):
             y = args[0]
             if isinstance(y, Integer):
                 r = mpz_fdiv_ui((<Integer>y).value, self.p)
-                if r == 0:
-                    raise ZeroDivisionError
                 nmod_poly_set_coeff_ui(ans._denom, 0, r)
             else:
                 R = ans._parent.ring_of_integers()
@@ -1860,9 +1861,10 @@ cdef class ZZ_FpT_coerce(RingHomomorphism):
                 nmod_poly_set(ans._denom, &((<Polynomial_zmod_flint?>y).x))
         else:
             raise ValueError("FpT only supports two positional arguments")
+        if nmod_poly_is_zero(ans._denom):
+            raise ZeroDivisionError('fraction has denominator 0')
         if 'reduce' not in kwds or kwds['reduce']:
             normalize(ans._numer, ans._denom, ans.p)
-        ans.initialized = True
         return ans
 
     def section(self):
