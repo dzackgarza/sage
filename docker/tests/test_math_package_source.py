@@ -105,3 +105,69 @@ def test_mcqd_preparation_applies_native_cmake_patch_once(tmp_path):
     assert "project(testformcqd)" not in cmake
     run("g++", "-std=c++17", "-fPIC", "-shared", "mcqd.cpp", "-o", "libmcqd.so")
     assert (source / "libmcqd.so").stat().st_size > 0
+
+
+def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
+    import hashlib
+    import subprocess
+
+    repository = Path(__file__).resolve().parents[2]
+    package = repository / "build/pkgs/lrcalc"
+    image = tmp_path / "sage"
+    image.mkdir()
+    build = tmp_path / "build"
+    source = build / "src"
+    source.mkdir(parents=True)
+    archive = tmp_path / "lrcalc.tar.gz"
+    script = (repository / "docker/provision-math-packages.sh").read_text()
+    setup = script[script.index("export SAGE_ROOT="):script.index("install_sage_package()")]
+    setup = setup.replace("/sage", str(image)).replace(
+        str(image / "build/bin/sage-dist-helpers"), str(repository / "build/bin/sage-dist-helpers")
+    )
+
+    def run(*command):
+        result = subprocess.run(command, cwd=build, capture_output=True, text=True, timeout=60, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    run("curl", "-fsSL", "--max-time", "30", "-o", str(archive), "https://sites.math.rutgers.edu/~asbuch/lrcalc/lrcalc-2.1.tar.gz")
+    checksums = dict(line.split("=", 1) for line in (package / "checksums.ini").read_text().splitlines())
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == checksums["sha256"]
+    run("tar", "-xf", str(archive), "-C", str(source), "--strip-components=1")
+    run("bash", "-eu", "-c", setup + f'\nexport PKG_NAME=lrcalc\nsource "{package / "spkg-install.in"}"')
+    assert (image / ".venv/include/lrcalc/lrcalc.h").is_file()
+
+
+def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
+    """Run the native install script with the same unbootstrapped layout as the image."""
+    import hashlib
+    import os
+    import shlex
+    import subprocess
+
+    repository = Path(__file__).resolve().parents[2]
+    package = repository / "build/pkgs/lrcalc"
+    root = tmp_path / "sage"
+    root.mkdir()
+    build = tmp_path / "build"
+    source = build / "src"
+    source.mkdir(parents=True)
+    archive = tmp_path / "liblrcalc-2.1.tar.gz"
+    prefix = root / ".venv"
+    prefix.mkdir()
+    environment = os.environ | {"SAGE_ROOT": str(root), "SAGE_LOCAL": str(prefix), "SAGE_INST_LOCAL": str(prefix), "SAGE_SHARE": str(prefix / "share"), "SAGE_DESTDIR": "", "SAGE_SUDO": "", "MAKE": "make -j2", "CONFIG_SHELL": "/bin/bash", "PKG_NAME": "lrcalc"}
+
+    def run(*command, cwd=build):
+        result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True, timeout=60, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout
+
+    run("curl", "-fsSL", "--max-time", "30", "-o", str(archive), "https://github.com/sagemath/sage/releases/download/10.10/liblrcalc-2.1.tar.gz")
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == "996ac00e6ea8321ef09b34478f5379f613933c3254aeba624b6419b8afa5df57"
+    run("tar", "-xf", str(archive), "--strip-components=1", "-C", str(source))
+    script = (repository / "docker/provision-math-packages.sh").read_text()
+    setup = script[script.index('export F77FLAGS='):script.index('source /sage/build/bin/sage-dist-helpers')]
+    helpers = shlex.quote(str(repository / "build/bin/sage-dist-helpers"))
+    native = shlex.quote(str(package / "spkg-install.in"))
+    run("bash", "-e", "-c", f"{setup}\nsource {helpers}\nsource {native}")
+    output = run(str(prefix / "bin/lrcalc"), "mult", "2", "1", "-", "2", "1")
+    assert "(3,2,1)" in output and "(4,2)" in output
