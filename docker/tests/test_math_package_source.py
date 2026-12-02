@@ -72,3 +72,36 @@ def test_meataxe_window_has_no_undefined_inline_symbol(tmp_path):
     assert "MatrixToWindow" not in undefined, undefined
     script = (repository / "docker/provision-math-packages.sh").read_text()
     assert '/sage/build/bin/sage-apply-patches "$package_dir/patches"' in script
+
+
+def test_mcqd_preparation_applies_native_cmake_patch_once(tmp_path):
+    import hashlib
+    import os
+    import shlex
+    import subprocess
+
+    repository = Path(__file__).resolve().parents[2]
+    package = repository / "build/pkgs/mcqd"
+    source = tmp_path / "src"
+    source.mkdir()
+    archive = tmp_path / "mcqd.tar.zst"
+    url = "https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst"
+
+    def run(*command, cwd=source, env=None):
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=45, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout
+
+    run("curl", "-fsSL", "--max-time", "30", "-o", str(archive), url)
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == "6300a77f32961a816fd9271af4a3c6a022e9e2d7c2d9c58a43c2173c69bf7f99"
+    script = (repository / "docker/provision-math-packages.sh").read_text()
+    start = script.index('    tar -xf "$archive"')
+    end = script.index('    export PKG_NAME=$name', start)
+    prepare = script[start:end].replace("/sage/build/bin/sage-apply-patches", shlex.quote(str(repository / "build/bin/sage-apply-patches")))
+    environment = os.environ | {"name": "mcqd", "package_dir": str(package), "source_dir": str(source), "archive": str(archive)}
+    run("bash", "-e", "-u", "-c", prepare, env=environment)
+    cmake = (source / "CMakeLists.txt").read_text()
+    assert "add_library(mcqd SHARED mcqd.cpp mcqd.h)" in cmake
+    assert "project(testformcqd)" not in cmake
+    run("g++", "-std=c++17", "-fPIC", "-shared", "mcqd.cpp", "-o", "libmcqd.so")
+    assert (source / "libmcqd.so").stat().st_size > 0
