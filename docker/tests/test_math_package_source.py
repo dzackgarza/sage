@@ -196,3 +196,59 @@ def test_gap3_native_provisioning_uses_checksummed_archive_and_metadata(tmp_path
         result = subprocess.run([str(prefix / "bin/gap3"), "-q"], input='W:=CoxeterGroup("A",2); Print(Size(W),"\\n"); quit;\n', env=environment, capture_output=True, text=True, timeout=30, check=False)
         assert result.returncode == 0, result.stdout + result.stderr
         assert "6" in result.stdout.splitlines(), result.stdout
+
+
+def test_nauty_installed_static_library_supports_traces(tmp_path):
+    import hashlib
+    import os
+    import subprocess
+
+    repository = Path(__file__).resolve().parents[2]
+    package = repository / "build/pkgs/nauty"
+    version = (package / "package-version.txt").read_text().strip()
+    checksums = dict(line.split("=", 1) for line in (package / "checksums.ini").read_text().splitlines())
+    archive = tmp_path / "nauty.tar.gz"
+    source = tmp_path / "source"
+    source.mkdir()
+    prefix = tmp_path / "install"
+    environment = os.environ | {
+        "SAGE_LOCAL": str(prefix),
+        "SAGE_DESTDIR": "",
+        "SAGE_SUDO": "",
+    }
+
+    def run(*command, cwd=source):
+        result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True, timeout=45, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    url = checksums["upstream_url"]
+    for name, value in zip(("MAJOR", "MINOR", "MICRO"), version.split(".")):
+        url = url.replace(f"${{VERSION_{name}}}", value)
+    run("curl", "-fsSL", "--max-time", "20", "-o", str(archive), url)
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == checksums["sha256"]
+    run("tar", "-xf", str(archive), "--strip-components=1", "-C", str(source))
+    run("./configure", "--enable-static", "--disable-shared", "CC=gcc -fPIC", "--enable-generic", "--disable-popcnt")
+    run("make", "-j2", "nauty.a")
+    installer = (package / "spkg-install.in").read_text()
+    install_library = installer.split('sdh_install $PROGRAMS "$SAGE_LOCAL/bin"\n', 1)[1]
+    run("bash", "-e", "-c", 'source "$1"; ' + install_library, "bash", str(repository / "build/bin/sage-dist-helpers"))
+
+    consumer = tmp_path / "consumer.cpp"
+    consumer.write_text(
+        '#include "traces.h"\n'
+        'int main() {\n'
+        '    SG_DECL(g);\n'
+        '    SG_ALLOC(g, 2, 2, "malloc");\n'
+        '    g.nv = 2; g.nde = 2;\n'
+        '    g.v[0] = 0; g.v[1] = 1;\n'
+        '    g.d[0] = g.d[1] = 1; g.e[0] = 1; g.e[1] = 0;\n'
+        '    int lab[2], ptn[2], orbits[2];\n'
+        '    DEFAULTOPTIONS_TRACES(options); TracesStats stats;\n'
+        '    Traces(&g, lab, ptn, orbits, &options, &stats, nullptr);\n'
+        '    SG_FREE(g);\n'
+        '    return stats.numorbits != 1;\n'
+        '}\n'
+    )
+    executable = tmp_path / "consumer"
+    run("g++", "-std=c++17", "-I" + str(prefix / "include/nauty"), str(consumer), str(prefix / "lib/libnauty.a"), "-o", str(executable), cwd=tmp_path)
+    run(str(executable), cwd=tmp_path)
