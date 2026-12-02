@@ -12,12 +12,12 @@ jobs:
       packages: write
     outputs:
       image_tag: ${{ steps.image-tag.outputs.tag }}
-      source_sha: ${{ inputs.sage_source_sha || github.sha }}
+      source_sha: 97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
     steps:
       - name: Check out the complete Sage build context
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || 'develop' }}
+          ref: 97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
           path: sage-source
           fetch-depth: 0
           filter: blob:none
@@ -70,9 +70,9 @@ jobs:
       - name: Select the image tag and refuse overwrites
         id: image-tag
         env:
-          SAGE_SOURCE_SHA: ${{ inputs.sage_source_sha || github.sha }}
-          IS_DEVELOP: ${{ github.ref == 'refs/heads/develop' && !inputs.sage_source_sha }}
-        run: "if [ \"$IS_DEVELOP\" = \"true\" ]; then\n  echo \"tag=develop\" >> \"$GITHUB_OUTPUT\"\n  echo \"exists=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\ntag=\"spinor-$SAGE_SOURCE_SHA\"\nimage=\"ghcr.io/${GITHUB_REPOSITORY_OWNER}/sage:$tag\"\nset +e\noutput=\"$(docker manifest inspect \"$image\" 2>&1)\"\nstatus=$?\nset -e\nif [ \"$status\" -eq 0 ]; then\n  echo \"exists=true\" >> \"$GITHUB_OUTPUT\"\nelif grep -qiE 'manifest unknown|no such manifest|not found|404' <<<\"$output\"; then\n  echo \"exists=false\" >> \"$GITHUB_OUTPUT\"\nelse\n  printf '%s\\n' \"$output\" >&2\n  echo \"Registry lookup failed; refusing to publish without proving the tag absent\" >&2\n  exit 1\nfi\necho \"tag=$tag\" >> \"$GITHUB_OUTPUT\"\n"
+          SAGE_SOURCE_SHA: 97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
+          IS_DEVELOP: 'false'
+        run: "if [ \"$IS_DEVELOP\" = \"true\" ]; then\n  echo \"tag=develop\" >> \"$GITHUB_OUTPUT\"\n  echo \"exists=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\ntag=\"review-48-$SAGE_SOURCE_SHA\"\nimage=\"ghcr.io/${GITHUB_REPOSITORY_OWNER}/sage:$tag\"\nset +e\noutput=\"$(docker manifest inspect \"$image\" 2>&1)\"\nstatus=$?\nset -e\nif [ \"$status\" -eq 0 ]; then\n  echo \"exists=true\" >> \"$GITHUB_OUTPUT\"\nelif grep -qiE 'manifest unknown|no such manifest|not found|404' <<<\"$output\"; then\n  echo \"exists=false\" >> \"$GITHUB_OUTPUT\"\nelse\n  printf '%s\\n' \"$output\" >&2\n  echo \"Registry lookup failed; refusing to publish without proving the tag absent\" >&2\n  exit 1\nfi\necho \"tag=$tag\" >> \"$GITHUB_OUTPUT\"\n"
       - name: Resolve the Mathlib head this build carries
         id: mathlib
         run: "set -eu\nrevision=\"$(git ls-remote https://github.com/leanprover-community/mathlib4 \\\n    refs/heads/master | awk 'NR == 1 { print $1 }')\"\ncase \"$revision\" in\n  *[!0-9a-f]* | '')\n    echo \"mathlib4 master did not report a revision: '$revision'\" >&2\n    exit 1\n    ;;\nesac\ntest \"${#revision}\" -eq 40\necho \"revision=$revision\" >> \"$GITHUB_OUTPUT\"\necho \"this build carries mathlib4 master at $revision\"\n"
@@ -95,13 +95,13 @@ jobs:
           file: sage-source/docker/research-environment${{ steps.build-kind.outputs.kind == 'incremental' && '-incremental' || '' }}.Dockerfile
           outputs: type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
           tags: ghcr.io/${{ github.repository_owner }}/sage:${{ steps.image-tag.outputs.tag }}
-          labels: 'org.opencontainers.image.revision=${{ inputs.sage_source_sha || github.sha }}
+          labels: 'org.opencontainers.image.revision=97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
 
             dev.dzackgarza.mathlib.revision=${{ steps.mathlib.outputs.revision }}
 
 '
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache
-          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache,mode=max
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache-review-48,mode=max
       - name: Extract the compiler cache from BuildKit
         if: always()
         uses: reproducible-containers/buildkit-cache-dance@v3.4.0
