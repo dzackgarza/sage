@@ -51,8 +51,6 @@ install_sage_package() {
     tarball=$(PYTHONPATH=/sage/build python3 -c 'import sys; from sage_bootstrap.package import Package; print(Package(sys.argv[1]).tarball_filename)' "$name")
     if [[ "$name" == mcqd ]]; then
         source=https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
-    elif [[ "$name" == gap3 ]]; then
-        source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
     else
         source=$tarball
     fi
@@ -87,6 +85,7 @@ install_sage_package() {
     else
         (
             cd "$build_dir"
+            cp "$package_dir/package-version.txt" .
             source "$package_dir/spkg-install.in"
         )
     fi
