@@ -76,7 +76,7 @@ done < "${sage_root}/docker/research-repositories.txt"
 
 
 cd "${sage_root}"
-uv pip install --python "${sage_python}" --no-deps "${editable[@]}"
+uv pip install --python "${sage_python}" --no-deps --config-settings-package sage-stubs:editable_mode=strict "${editable[@]}"
 
 expected="$("${sage_python}" - "${editable[@]}" <<'EOF'
 import sys
