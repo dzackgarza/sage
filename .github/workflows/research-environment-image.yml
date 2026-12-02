@@ -12,12 +12,12 @@ jobs:
       packages: write
     outputs:
       image_tag: ${{ steps.image-tag.outputs.tag }}
-      source_sha: 97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
+      source_sha: 1cc5d80277b2a24294b8d7b1df4161b2f61927b9
     steps:
       - name: Check out the complete Sage build context
         uses: actions/checkout@v4
         with:
-          ref: 97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
+          ref: 1cc5d80277b2a24294b8d7b1df4161b2f61927b9
           path: sage-source
           fetch-depth: 0
           filter: blob:none
@@ -70,7 +70,7 @@ jobs:
       - name: Select the image tag and refuse overwrites
         id: image-tag
         env:
-          SAGE_SOURCE_SHA: 97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
+          SAGE_SOURCE_SHA: 1cc5d80277b2a24294b8d7b1df4161b2f61927b9
           IS_DEVELOP: 'false'
         run: "if [ \"$IS_DEVELOP\" = \"true\" ]; then\n  echo \"tag=develop\" >> \"$GITHUB_OUTPUT\"\n  echo \"exists=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\ntag=\"review-48-$SAGE_SOURCE_SHA\"\nimage=\"ghcr.io/${GITHUB_REPOSITORY_OWNER}/sage:$tag\"\nset +e\noutput=\"$(docker manifest inspect \"$image\" 2>&1)\"\nstatus=$?\nset -e\nif [ \"$status\" -eq 0 ]; then\n  echo \"exists=true\" >> \"$GITHUB_OUTPUT\"\nelif grep -qiE 'manifest unknown|no such manifest|not found|404' <<<\"$output\"; then\n  echo \"exists=false\" >> \"$GITHUB_OUTPUT\"\nelse\n  printf '%s\\n' \"$output\" >&2\n  echo \"Registry lookup failed; refusing to publish without proving the tag absent\" >&2\n  exit 1\nfi\necho \"tag=$tag\" >> \"$GITHUB_OUTPUT\"\n"
       - name: Resolve the Mathlib head this build carries
@@ -95,7 +95,7 @@ jobs:
           file: sage-source/docker/research-environment${{ steps.build-kind.outputs.kind == 'incremental' && '-incremental' || '' }}.Dockerfile
           outputs: type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
           tags: ghcr.io/${{ github.repository_owner }}/sage:${{ steps.image-tag.outputs.tag }}
-          labels: 'org.opencontainers.image.revision=97d26c5c7d9054a8cd9075709e3b9d771d7a64c2
+          labels: 'org.opencontainers.image.revision=1cc5d80277b2a24294b8d7b1df4161b2f61927b9
 
             dev.dzackgarza.mathlib.revision=${{ steps.mathlib.outputs.revision }}
 
