@@ -50,7 +50,7 @@ install_sage_package() {
     tarball=$(sed -n 's/^tarball=//p' "$package_dir/checksums.ini")
     upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
     if [[ "$name" == mcqd ]]; then
-        source=https://mirror.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
+        source=https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
     elif [[ "$name" == gap3 ]]; then
         source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
     elif [[ -n "$upstream_url" ]]; then
@@ -59,10 +59,14 @@ install_sage_package() {
         source=${tarball//VERSION/$version}
     fi
     archive=/tmp/${tarball//VERSION/$version}
+    printf 'Fetching %s from %s\n' "$name" "$source"
     (
         cd "$package_dir"
         /sage/build/bin/sage-download-file --allow-upstream "$source" "$archive"
     )
+    if [[ "$name" == mcqd ]]; then
+        printf '%s  %s\n' 6300a77f32961a816fd9271af4a3c6a022e9e2d7c2d9c58a43c2173c69bf7f99 "$archive" | sha256sum --check
+    fi
     build_dir=$(mktemp -d)
     source_dir="$build_dir/src"
     mkdir -p "$source_dir"
