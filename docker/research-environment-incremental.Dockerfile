@@ -77,4 +77,7 @@ FROM environment
 
 ENV PATH=/sage/.venv/bin:$PATH
 
+RUN --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends ripgrep
+
 RUN "$SAGE_BIN" docker/research-environment-check.py
