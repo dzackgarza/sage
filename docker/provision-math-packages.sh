@@ -69,6 +69,10 @@ install_sage_package() {
         tar -xf "$source_dir/mcqd-v1.0.0.tar.gz" -C "$source_dir" --strip-components=1
         cp "$package_dir/CMakeLists.txt" "$source_dir/CMakeLists.txt"
     fi
+    (
+        cd "$source_dir"
+        /sage/build/bin/sage-apply-patches "$package_dir/patches"
+    )
     export PKG_NAME=$name
     if [[ "$name" == mcqd ]]; then
         (
