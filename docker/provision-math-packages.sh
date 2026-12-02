@@ -38,27 +38,21 @@ source /sage/build/bin/sage-dist-helpers
 install_sage_package() {
     local name=$1
     local package_dir=/sage/build/pkgs/$name
-    local version
     local tarball
-    local upstream_url
     local source
     local archive
     local build_dir
     local source_dir
 
-    version=$(cat "$package_dir/package-version.txt")
-    tarball=$(sed -n 's/^tarball=//p' "$package_dir/checksums.ini")
-    upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
+    tarball=$(PYTHONPATH=/sage/build python3 -c 'import sys; from sage_bootstrap.package import Package; print(Package(sys.argv[1]).tarball_filename)' "$name")
     if [[ "$name" == mcqd ]]; then
         source=https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
     elif [[ "$name" == gap3 ]]; then
         source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
-    elif [[ -n "$upstream_url" ]]; then
-        source=${upstream_url//VERSION/$version}
     else
-        source=${tarball//VERSION/$version}
+        source=$tarball
     fi
-    archive=/tmp/${tarball//VERSION/$version}
+    archive=/tmp/$tarball
     printf 'Fetching %s from %s\n' "$name" "$source"
     (
         cd "$package_dir"
