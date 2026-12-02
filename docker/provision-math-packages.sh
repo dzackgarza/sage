@@ -67,7 +67,6 @@ install_sage_package() {
     tar -xf "$archive" -C "$source_dir" --strip-components=1
     if [[ "$name" == mcqd ]]; then
         tar -xf "$source_dir/mcqd-v1.0.0.tar.gz" -C "$source_dir" --strip-components=1
-        cp "$package_dir/CMakeLists.txt" "$source_dir/CMakeLists.txt"
     fi
     (
         cd "$source_dir"
