@@ -60,6 +60,10 @@ while read -r url; do
     done
     rmdir "${metadata_backup}"
     git -C "${checkout}" branch --quiet --set-upstream-to="origin/${branch}"
+    if [ "${name}" = polyhedral_common ]; then
+        git -C "${checkout}" submodule sync --recursive
+        git -C "${checkout}" -c url.https://github.com/.insteadOf=http://github.com/ submodule update --init --recursive --checkout
+    fi
     lock_entry="$(awk -v url="${url}" '$1 == url' <<<"${locked}")"
     if [ -n "${lock_entry}" ]; then
         read -r _ _ subdirectories <<<"${lock_entry}"
