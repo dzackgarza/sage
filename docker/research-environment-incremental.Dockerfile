@@ -48,6 +48,7 @@ RUN --mount=type=cache,target=/ccache \
 COPY meson.build meson.options conftest.py configure.ac VERSION.txt tox.ini /sage/
 COPY src /sage/src
 COPY subprojects /sage/subprojects
+COPY tools /sage/tools
 RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
 COPY docker/install-research-repositories.sh /sage/docker/

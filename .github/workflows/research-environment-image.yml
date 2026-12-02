@@ -479,6 +479,7 @@ jobs:
       - justfile
       - meson.build
       - src/**
+      - tools/**
       - build/pkgs/**
       - docker/research-environment.Dockerfile
       - docker/research-environment-incremental.Dockerfile
