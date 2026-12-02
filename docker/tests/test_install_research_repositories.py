@@ -18,6 +18,7 @@ ends at, and what the image records -- and not about a reimplementation of them.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,7 @@ SCRIPT = REPOSITORY / "docker" / "install-research-repositories.sh"
 
 def git(directory: Path, *arguments: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(directory), *arguments],
+        ["git", "-c", "core.hooksPath=/dev/null", "-C", str(directory), *arguments],
         capture_output=True,
         text=True,
         check=True,
@@ -98,7 +99,7 @@ class Install:
         stub.chmod(0o755)
         venv_bin = self.sage / ".venv" / "bin"
         venv_bin.mkdir(parents=True)
-        venv_bin.joinpath("python").symlink_to("/sage/.venv/bin/python")
+        venv_bin.joinpath("python").symlink_to(sys.executable)
         gap = venv_bin / "gap"
         gap.write_text(
             f"#!/usr/bin/env bash\nprintf 'gap %s\\n' \"$*\" >> \"{self.calls}\"\n",
@@ -196,3 +197,37 @@ def test_a_repeat_install_preserves_local_lean_changes(install: Install):
     assert (checkout / "lean-toolchain").read_text(
         encoding="utf-8"
     ) == "local-toolchain\n"
+
+
+def test_polyhedral_checkout_materializes_pinned_recursive_sources(install: Install, monkeypatch):
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    nested = install.root / "nested"
+    nested_revision = commit(nested, "dependency")
+    basic = install.root / "basic_common_cpp"
+    commit(basic, "basic")
+    (basic / "src_number").mkdir()
+    (basic / "src_number/NumberTheoryCommon.h").write_text("constexpr int answer = 42;\n")
+    git(basic, "submodule", "add", str(nested), "dependency")
+    git(basic, "add", "-A")
+    git(basic, "commit", "-m", "headers and nested dependency")
+    basic_revision = git(basic, "rev-parse", "HEAD")
+    polyhedral = install.root / "polyhedral_common"
+    commit(polyhedral, "source")
+    git(polyhedral, "submodule", "add", str(basic), "basic_common_cpp")
+    (polyhedral / "src_number").symlink_to("basic_common_cpp/src_number")
+    git(polyhedral, "add", "-A")
+    git(polyhedral, "commit", "-m", "native header layout")
+    with (install.sage / "docker/research-repositories.txt").open("a") as stream:
+        stream.write(f"file://{polyhedral}\n")
+    result = install.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    checkout = install.repos / "polyhedral_common"
+    header = checkout / "src_number/NumberTheoryCommon.h"
+    assert header.is_file(), "native number-theory header missing from the checkout"
+    assert git(checkout / "basic_common_cpp", "rev-parse", "HEAD") == basic_revision
+    assert git(checkout / "basic_common_cpp/dependency", "rev-parse", "HEAD") == nested_revision
+    subprocess.run(["g++", "-std=c++17", "-x", "c++", "-fsyntax-only", "-I", str(header.parent), "-"], input='#include "NumberTheoryCommon.h"\nstatic_assert(answer == 42);\n', text=True, check=True)
+    commit(basic, "newer-unpinned")
+    second = install.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert git(checkout / "basic_common_cpp", "rev-parse", "HEAD") == basic_revision
