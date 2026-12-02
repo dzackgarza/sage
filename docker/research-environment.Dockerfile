@@ -267,8 +267,10 @@ COPY docker/provision-lean-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-lean \
  && rm -rf /root/.cache/mathlib
 COPY docker/provision-math-packages.sh /sage/docker/
+RUN --mount=type=cache,target=/ccache bash docker/provision-math-packages.sh
+RUN --mount=type=cache,target=/ccache CPATH=/sage/.venv/include just research-environment-sage
 COPY docker/test_math_environment.py /sage/docker/
-RUN --mount=type=cache,target=/ccache just research-environment-math
+RUN /sage/.venv/bin/python -m pytest docker/test_math_environment.py
 RUN --mount=type=cache,target=/ccache \
     just research-environment-pip-check && ccache --show-stats
 
