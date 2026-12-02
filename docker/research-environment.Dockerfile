@@ -27,6 +27,7 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
  && curl -LsSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 
 COPY build /sage/build
+COPY .upstream.d /sage/.upstream.d
 COPY pyproject.toml configure.ac /sage/
 WORKDIR /sage
 

@@ -5,6 +5,8 @@ ENV JULIA_CPU_TARGET=generic
 ENV PKG_CONFIG_PATH=/sage/.venv/lib/pkgconfig
 ENV NORMALIZ_LOCAL_DIR=/sage/.venv
 
+COPY build /sage/build
+COPY .upstream.d /sage/.upstream.d
 COPY pyproject.toml uv.lock justfile /sage/
 
 ENV CCACHE_DIR=/ccache

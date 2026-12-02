@@ -480,7 +480,8 @@ jobs:
       - meson.build
       - src/**
       - tools/**
-      - build/pkgs/**
+      - build/**
+      - .upstream.d/**
       - docker/research-environment.Dockerfile
       - docker/research-environment-incremental.Dockerfile
       - docker/research-environment-check.py
