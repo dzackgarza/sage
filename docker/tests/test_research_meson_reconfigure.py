@@ -31,7 +31,7 @@ endif
 
     def run(*command):
         result = subprocess.run(
-            command, cwd=tmp_path, text=True, capture_output=True, timeout=60
+            command, cwd=tmp_path, text=True, capture_output=True, timeout=60, check=False
         )
         assert result.returncode == 0, result.stdout + result.stderr
 

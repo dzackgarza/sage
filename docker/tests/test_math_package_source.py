@@ -108,36 +108,6 @@ def test_mcqd_preparation_applies_native_cmake_patch_once(tmp_path):
 
 
 def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
-    import hashlib
-    import subprocess
-
-    repository = Path(__file__).resolve().parents[2]
-    package = repository / "build/pkgs/lrcalc"
-    image = tmp_path / "sage"
-    image.mkdir()
-    build = tmp_path / "build"
-    source = build / "src"
-    source.mkdir(parents=True)
-    archive = tmp_path / "lrcalc.tar.gz"
-    script = (repository / "docker/provision-math-packages.sh").read_text()
-    setup = script[script.index("export SAGE_ROOT="):script.index("install_sage_package()")]
-    setup = setup.replace("/sage", str(image)).replace(
-        str(image / "build/bin/sage-dist-helpers"), str(repository / "build/bin/sage-dist-helpers")
-    )
-
-    def run(*command):
-        result = subprocess.run(command, cwd=build, capture_output=True, text=True, timeout=60, check=False)
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    run("curl", "-fsSL", "--max-time", "30", "-o", str(archive), "https://sites.math.rutgers.edu/~asbuch/lrcalc/lrcalc-2.1.tar.gz")
-    checksums = dict(line.split("=", 1) for line in (package / "checksums.ini").read_text().splitlines())
-    assert hashlib.sha256(archive.read_bytes()).hexdigest() == checksums["sha256"]
-    run("tar", "-xf", str(archive), "-C", str(source), "--strip-components=1")
-    run("bash", "-eu", "-c", setup + f'\nexport PKG_NAME=lrcalc\nsource "{package / "spkg-install.in"}"')
-    assert (image / ".venv/include/lrcalc/lrcalc.h").is_file()
-
-
-def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
     """Run the native install script with the same unbootstrapped layout as the image."""
     import hashlib
     import os
@@ -169,6 +139,7 @@ def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
     helpers = shlex.quote(str(repository / "build/bin/sage-dist-helpers"))
     native = shlex.quote(str(package / "spkg-install.in"))
     run("bash", "-e", "-c", f"{setup}\nsource {helpers}\nsource {native}")
+    assert (prefix / "include/lrcalc/lrcoef.h").is_file()
     output = run(str(prefix / "bin/lrcalc"), "mult", "2", "1", "-", "2", "1")
     assert "(3,2,1)" in output and "(4,2)" in output
 
