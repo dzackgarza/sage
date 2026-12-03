@@ -303,7 +303,8 @@ COPY --from=environment /sage/uv.lock /uv.lock
 
 FROM environment
 
+COPY docker/provision-research-tools.sh /usr/local/libexec/
 RUN --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends ripgrep
+    bash /usr/local/libexec/provision-research-tools.sh
 
 RUN "$SAGE_BIN" docker/research-environment-check.py

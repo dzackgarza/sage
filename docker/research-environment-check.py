@@ -836,6 +836,13 @@ for directory in checkouts:
 
 import shutil
 
+crossref = subprocess.run(
+    ["pandoc", "--filter", "pandoc-crossref", "--from", "markdown", "--to", "plain"],
+    input="![Diagram](diagram.png){#fig:diagram}\n\nSee @fig:diagram.\n",
+    text=True, stdout=subprocess.PIPE, check=True,
+)
+assert "See fig. 1." in " ".join(crossref.stdout.split()), crossref.stdout
+
 document_tools = ["quarto", "pandoc", "pdf2svg", "pdftoppm", "kpsewhich", "node", "lualatex"]
 absent = [tool for tool in document_tools if shutil.which(tool) is None]
 assert not absent, f"the image carries no {absent}"
