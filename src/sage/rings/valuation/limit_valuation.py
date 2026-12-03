@@ -685,15 +685,20 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
         differ even for equal valuations. Comparable limits must select
         the same factor, and the initial approximation must uniquely
         single out a valuation (see :class:`LimitValuationFactory`).
+        The retained defining polynomials need not be equal or coprime:
+        evaluation may have refined only one of them. Equal limits must
+        both send each other's defining polynomial to infinity. Conversely,
+        if both do and the initial approximations are comparable, the
+        limit above the greater approximation is also an augmentation of
+        the smaller one sending its defining polynomial to infinity.
+        Uniqueness of that augmentation proves equality.
         """
         if other.is_trivial():
             return other.is_discrete_valuation()
         if isinstance(other, MacLaneLimitValuation):
             if self._approximation.restriction(self._approximation.domain().base_ring()) == other._approximation.restriction(other._approximation.domain().base_ring()):
-                self._improve_approximation_for_call(other._G)
-                other._improve_approximation_for_call(self._G)
-                if self._G != other._G:
-                    assert self._G.gcd(other._G).is_one()
+                from sage.rings.infinity import infinity
+                if self(other._G) is not infinity or other(self._G) is not infinity:
                     return False
 
                 return (self._initial_approximation >= other._initial_approximation
