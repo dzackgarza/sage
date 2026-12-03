@@ -488,6 +488,7 @@ jobs:
       - docker/install-research-repositories.sh
       - docker/provision-lean-packages.sh
       - docker/provision-math-packages.sh
+      - docker/test_math_environment.py
       - docker/provision-research-tools.sh
       - docker/research-repositories.txt
       - .github/workflows/research-environment-image.yml
