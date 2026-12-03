@@ -174,6 +174,10 @@ def test_polyhedral_common(tmp_path: Path) -> None:
     assert "BestLowerBound=3" in output
 
 
+def test_gurobi_cli() -> None:
+    assert "Gurobi Optimizer version" in run("gurobi_cl", "--version")
+
+
 def test_gurobi() -> None:
     import gurobipy as gp
 
