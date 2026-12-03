@@ -193,7 +193,9 @@ def test_gap3_native_provisioning_uses_checksummed_archive_and_metadata(tmp_path
         assert result.returncode == 0, result.stdout + result.stderr
         version = (repository / "build/pkgs/gap3/package-version.txt").read_text().strip()
         assert (prefix / "gap3/latest").readlink() == Path(f"gap-{version}")
-        result = subprocess.run([str(prefix / "bin/gap3"), "-q"], input='W:=CoxeterGroup("A",2); Print(Size(W),"\\n"); quit;\n', env=environment, capture_output=True, text=True, timeout=30, check=False)
+        runtime_environment = {key: value for key, value in os.environ.items() if not key.startswith("SAGE_")}
+        runtime_environment["PATH"] = f'{prefix / "bin"}:{runtime_environment["PATH"]}'
+        result = subprocess.run([str(prefix / "bin/gap3"), "-q"], input='W:=CoxeterGroup("A",2); Print(Size(W),"\\n"); quit;\n', env=runtime_environment, capture_output=True, text=True, timeout=30, check=False)
         assert result.returncode == 0, result.stdout + result.stderr
         assert "6" in result.stdout.splitlines(), result.stdout
 
