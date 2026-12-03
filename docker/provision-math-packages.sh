@@ -142,6 +142,7 @@ done
 mkdir -p /opt
 curl -fsSL https://packages.gurobi.com/13.0/gurobi13.0.3_linux64.tar.gz | tar -xz -C /opt
 ln -sf /opt/gurobi1303/linux64/bin/gurobi_cl /usr/local/bin/gurobi_cl
+printf '%s\n' /opt/gurobi1303/linux64/lib > /etc/ld.so.conf.d/gurobi.conf
 
 ldconfig
 
