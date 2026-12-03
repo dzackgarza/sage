@@ -514,8 +514,11 @@ jobs:
                       print(result.stdout, flush=True)
                       assert result.returncode == expected
                       if expected:
-                          assert "Failed lazy import:" in result.stdout
+                          assert "Failed example:" in result.stdout
+                          assert "get_matrix_class(GF(25,'x'), 4, 4, False, 'meataxe')" in result.stdout
+                          assert "Exception raised:" in result.stdout
                           assert "FeatureNotPresentError: meataxe is not available." in result.stdout
+                          assert "1 failure" in result.stdout
                       else:
                           assert "All tests passed!" in result.stdout
                           assert "Features that have been hidden:" in result.stdout
