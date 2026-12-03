@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: inputs.image == ''
+    if: inputs.image == '' && !inputs.doctest_hide_probe
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -111,7 +111,7 @@ jobs:
           extract: true
   consumer-mathematics:
     needs: publish
-    if: ${{ always() && (inputs.image != '' || needs.publish.result == 'success') }}
+    if: ${{ always() && !inputs.doctest_hide_probe && (inputs.image != '' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -170,7 +170,7 @@ jobs:
           include-hidden-files: true
   consumer-certify:
     needs: publish
-    if: ${{ always() && (inputs.image != '' || needs.publish.result == 'success') }}
+    if: ${{ always() && !inputs.doctest_hide_probe && (inputs.image != '' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -231,7 +231,7 @@ jobs:
           include-hidden-files: true
   consumer-records:
     needs: publish
-    if: ${{ always() && (inputs.image != '' || needs.publish.result == 'success') }}
+    if: ${{ always() && !inputs.doctest_hide_probe && (inputs.image != '' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -296,7 +296,7 @@ jobs:
           include-hidden-files: true
   consumer-contracts:
     needs: publish
-    if: ${{ always() && (inputs.image != '' || needs.publish.result == 'success') }}
+    if: ${{ always() && !inputs.doctest_hide_probe && (inputs.image != '' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -346,7 +346,7 @@ jobs:
           include-hidden-files: true
   consumer-chamber:
     needs: publish
-    if: ${{ always() && (inputs.image != '' || needs.publish.result == 'success') }}
+    if: ${{ always() && !inputs.doctest_hide_probe && (inputs.image != '' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -413,6 +413,114 @@ jobs:
           ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" check
 
 '
+  doctest-hide-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.doctest_hide_probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/dzackgarza/sage@sha256:86a613896f71c73fa9e3a8dea8c12e944ee661d026a5273ee05825cbb14992a4
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Verify installed MeatAxe and the hidden-feature boundary
+        run: |
+          set -eu
+          test "$(cat /sage/.spinor-source-revision)" = 3058b9337757b1b7f3a5a669e82d342d79e655d1
+          /sage/.venv/bin/python - <<'PYPROBE'
+          from sage.all import GF
+          from sage.features import FeatureNotPresentError
+          from sage.features.meataxe import Meataxe
+          from sage.matrix.matrix_space import get_matrix_class
+
+          feature = Meataxe()
+          assert feature.is_present(), "candidate must ship MeatAxe"
+          field = GF(25, 'x')
+          feature.hide()
+          try:
+              try:
+                  get_matrix_class(field, 4, 4, False, 'meataxe')
+              except FeatureNotPresentError:
+                  print("installed but explicitly hidden: FeatureNotPresentError")
+              else:
+                  raise AssertionError("hidden MeatAxe was returned")
+          finally:
+              feature.unhide()
+          from sage.matrix.matrix_gfpn_dense import Matrix_gfpn_dense
+          assert get_matrix_class(field, 4, 4, False, 'meataxe') is Matrix_gfpn_dense
+          print("installed and visible: actual matrix class")
+          PYPROBE
+      - name: Run original and staged hidden-feature doctest on the same image
+        run: |
+          set -eu
+          /sage/.venv/bin/python - <<'PYPROBE'
+          import ast
+          import hashlib
+          import inspect
+          import subprocess
+          import sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from sage.all import GF
+          from sage.doctest import control
+          from sage.matrix import matrix_space
+
+          def digest(value):
+              return hashlib.sha256(value.encode()).hexdigest()
+
+          matrix_source = Path(inspect.getsourcefile(matrix_space)).read_text()
+          assert digest(matrix_source) == "3c91e56ff5143b3218e11b4d124f506a05de1f2e6ba93a82975a4e7c54a2394b"
+          baseline = Path(inspect.getsourcefile(control)).read_text()
+          assert digest(baseline) == "694cadd44c5560927f61d315c32dfe36dbda11f5f3a4104f34eb86c0275b3fd2"
+          old_write = "            ....:     f.write(test_hide)\n            ....:     f.close()\n            714\n"
+          new_write = "            ....:     assert f.write(test_hide) == len(test_hide)\n            ....:     f.close()\n"
+          old_error = "Failed lazy import:\nmeataxe is not available."
+          new_error = "Traceback (most recent call last):\n ...\nFeatureNotPresentError: meataxe is not available."
+          assert baseline.count(old_write) == baseline.count(old_error) == 1
+          corrected = baseline.replace(old_write, new_write).replace(old_error, new_error)
+          assert digest(corrected) == "71407d7860f3b84ba16ca13248d0572efde5a970f81f408d725992b7efde92f3"
+
+          def fixture(source):
+              assignment, = [
+                  node for node in ast.parse(source).body
+                  if isinstance(node, ast.Assign)
+                  and any(isinstance(target, ast.Name) and target.id == 'test_hide' for target in node.targets)
+              ]
+              namespace = {}
+              exec(compile(ast.Module(body=[assignment], type_ignores=[]), '<test_hide>', 'exec'), namespace)
+              return namespace['test_hide']
+
+          runner = """
+          import sys
+          from sage.all import GF
+          from sage.doctest.control import DocTestController, DocTestDefaults
+          from sage.features.meataxe import Meataxe
+          assert Meataxe().is_present()
+          sys.exit(DocTestController(DocTestDefaults(hide=sys.argv[2]), [sys.argv[1]]).run())
+          """
+          with TemporaryDirectory() as directory:
+              for label, source, expected in (("baseline", baseline, 1), ("staged", corrected, 0)):
+                  path = Path(directory, label + ".py")
+                  path.write_text(fixture(source))
+                  for hide in ("buckygen,all", "benzene,optional"):
+                      result = subprocess.run(
+                          [sys.executable, "-c", runner, str(path), hide],
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                      )
+                      print(label, hide, "exit", result.returncode, flush=True)
+                      print(result.stdout, flush=True)
+                      assert result.returncode == expected
+                      if expected:
+                          assert "Failed lazy import:" in result.stdout
+                          assert "FeatureNotPresentError: meataxe is not available." in result.stdout
+                      else:
+                          assert "All tests passed!" in result.stdout
+                          assert "Features that have been hidden:" in result.stdout
+                          assert "meataxe" in result.stdout.split("Features that have been hidden:", 1)[1]
+          PYPROBE
   zstd-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.zstd_probe
     runs-on: ubuntu-latest
@@ -490,6 +598,11 @@ jobs:
       - .github/workflows/research-environment-image.yml
   workflow_dispatch:
     inputs:
+      doctest_hide_probe:
+        description: Validate the staged hidden-MeatAxe doctest on the already published exact candidate; validation branch only
+        required: false
+        type: boolean
+        default: false
       image:
         description: Exact published image reference whose consumer calls to run; the build is skipped and nothing is published
         required: false
