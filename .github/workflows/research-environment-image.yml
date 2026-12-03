@@ -485,6 +485,7 @@ jobs:
       - docker/research-environment-check.py
       - docker/install-research-repositories.sh
       - docker/provision-lean-packages.sh
+      - docker/provision-research-tools.sh
       - docker/research-repositories.txt
       - .github/workflows/research-environment-image.yml
   workflow_dispatch:
