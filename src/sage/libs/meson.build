@@ -1,15 +1,11 @@
 sirocco = dependency('libsirocco', required: false, disabler: true)
 if not sirocco.found()
-  # fallback for older versions without pkg-config
   sirocco = cc.find_library(
     'sirocco',
     required: get_option('sirocco'),
     disabler: true,
   )
 endif
-# Select the ECL dependency, executable, and configuration script together.
-# Maxima must use the same ECL provider as sage.libs.ecl; loading two ECL
-# versions into one process corrupts ECL's global state.
 use_system_ecl = false
 if is_windows
   ecl = disabler()
@@ -21,8 +17,6 @@ else
     required: false,
   )
   if system_ecl_bin.found()
-    # Do not combine an ecl executable with an unrelated ecl-config from
-    # another prefix.
     system_ecl_config = find_program(
       fs.parent(system_ecl_bin.full_path()) / 'ecl-config',
       required: false,
@@ -74,10 +68,8 @@ if use_system_ecl
     check: false,
   )
   if maxima_check.returncode() == 0
-    # ecl does not have any problems with Maxima, so nothing needs to be set here:
     conf_data.set('SAGE_MAXIMA_FAS', '')
   else
-    # Try Sage's custom maxima location
     sage_maxima = join_paths(
       get_option('SAGE_LOCAL'),
       'lib',
@@ -102,13 +94,10 @@ else
 endif
 if not maxima_present
   if is_windows
-    # We currently cannot build Maxima on Windows, so we disable it
     maxima = disabler()
   else
-    # ECL does not have Maxima support
     maxima_proj = subproject('maxima')
     maxima = maxima_proj.get_variable('maxima_dep')
-    # Use the freshly built maxima
     conf_data.set('SAGE_MAXIMA_FAS', maxima.get_variable(internal: 'MAXIMA_FAS'))
     conf_data.set(
       'SAGE_MAXIMA_PREFIX',
@@ -118,18 +107,11 @@ if not maxima_present
   endif
 else
   maxima = declare_dependency()
-  # ECL can load Maxima itself, but Maxima's package files -- linearalgebra.mac
-  # and the rest of share/maxima -- are found through MAXIMA_PREFIX. Sage
-  # installs that share directory under its install prefix, and a reconfigure
-  # of a tree that already built Maxima must keep pointing at it: an empty
-  # prefix sends ECL to its own defaults, where those packages are not, and
-  # importing sage.symbolic dies in load(linearalgebra). Only the first build
-  # escapes this, because its maxima.fas is not yet loadable and it takes the
-  # branch above. The SAGE_LOCAL option is empty unless a distribution sets it,
-  # so the install prefix is consulted first and it second.
   if fs.is_dir(join_paths(get_option('prefix'), 'share', 'maxima'))
     conf_data.set('SAGE_MAXIMA_PREFIX', get_option('prefix'))
-  elif get_option('SAGE_LOCAL') != '' and fs.is_dir(join_paths(get_option('SAGE_LOCAL'), 'share', 'maxima'))
+  elif get_option('SAGE_LOCAL') != '' and fs.is_dir(
+    join_paths(get_option('SAGE_LOCAL'), 'share', 'maxima'),
+  )
     conf_data.set('SAGE_MAXIMA_PREFIX', get_option('SAGE_LOCAL'))
   else
     conf_data.set('SAGE_MAXIMA_PREFIX', '')
@@ -144,12 +126,6 @@ braiding = dependency(
   disabler: true,
 )
 
-# HiGHS optimization solver (used by sage.numerical.backends.highs_backend)
-# The HiGHS C API headers use relative includes like
-# "lp_data/HighsCallbackStruct.h", so the "highs" subdirectory must be on the
-# include path. This should come from highs.pc's Cflags automatically. Some
-# Debian/Ubuntu packages have a broken includedir such as /usr/usr/include/highs,
-# so fall back to reconstructing it from the correct pkg-config prefix.
 highs_dep = dependency(
   'highs',
   version: '>=1.12.0',
@@ -189,18 +165,12 @@ gc = dependency(
 )
 
 
-# This can go back to a simple
-#
-# dependency('libhomfly', required: get_option('libhomfly'), disabler: true)
-#
-# when the fallback is removed.
 homfly = dependency(
   'libhomfly',
   required: get_option('libhomfly').disabled() ? get_option('libhomfly') : false,
   disabler: true,
 )
 if not homfly.found() and not get_option('libhomfly').disabled()
-  # fallback for older versions without pkg-config
   homfly = cc.find_library(
     'homfly',
     has_headers: ['homfly.h'],
@@ -282,8 +252,6 @@ foreach name, pyx : extension_data_cpp
   )
 endforeach
 
-# Record in the config file whether or not optional packages were
-# found, so that we don't have to look for them at runtime.
 conf_data.set10('LIBBRAIDING_ENABLED', braiding.found())
 conf_data.set10('LIBHOMFLY_ENABLED', homfly.found())
 conf_data.set10('MEATAXE_ENABLED', mtx.found())
