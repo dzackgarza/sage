@@ -10,6 +10,7 @@ apt-get install -y --no-install-recommends \
     coinor-cbc \
     coinor-clp \
     libeigen3-dev \
+    libboost-serialization-dev \
     autotools-dev \
     zstd
 
@@ -100,7 +101,7 @@ export GMP_INCDIR=/usr/include
 export BOOST_INCDIR=/usr/include
 export EIGEN_PATH=/usr/include/eigen3
 export GMP_CXX_LINK="-lgmpxx -lgmp"
-export BOOST_LINK=
+export BOOST_LINK=-lboost_serialization
 export NAUTY_INCLUDE=-I/sage/.venv/include/nauty
 export NAUTY_LINK=/sage/.venv/lib/libnauty.a
 for source_dir in src_indefinite src_spectra; do
