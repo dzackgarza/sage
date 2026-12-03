@@ -3282,7 +3282,7 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             from sage.schemes.elliptic_curves.hom import find_post_isomorphism
             mult = self._domain.scalar_multiplication(d)
             rhs = phi_hat * self
-            corr = find_post_isomorphism(mult, rhs)
+            corr = find_post_isomorphism(rhs, mult)
             self.__dual = corr * phi_hat
             return self.__dual
 
