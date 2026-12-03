@@ -1,0 +1,11 @@
+--- a/src/window.c
++++ b/src/window.c
+@@ -501,7 +501,7 @@
+  ** @param rowsize Rowsize of the window, which must correspond to a block of longs in memory.
+  ** @param p Pointer to the upper left corner of the window
+  **/
+-inline void MatrixToWindow (MatrixWindow_t *out, const Matrix_t *M, long nor, long rowsize, PTR p)
++static inline void MatrixToWindow (MatrixWindow_t *out, const Matrix_t *M, long nor, long rowsize, PTR p)
+ /* presumably M will be freed separately. Hence, use free(...) to free
+    the result of this function
+ */

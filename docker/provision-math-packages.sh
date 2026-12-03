@@ -10,6 +10,8 @@ apt-get install -y --no-install-recommends \
     coinor-cbc \
     coinor-clp \
     libeigen3-dev \
+    libboost-serialization-dev \
+    autotools-dev \
     zstd
 
 export SAGE_ROOT=/sage
@@ -33,44 +35,46 @@ export CXXFLAGS=
 export FCFLAGS=
 export F77FLAGS=
 
+install -d "$SAGE_ROOT/config"
+install -m 755 /usr/share/misc/config.guess /usr/share/misc/config.sub "$SAGE_ROOT/config/"
+
 source /sage/build/bin/sage-dist-helpers
 
 install_sage_package() {
     local name=$1
     local package_dir=/sage/build/pkgs/$name
-    local version
     local tarball
-    local upstream_url
     local source
     local archive
     local build_dir
     local source_dir
 
-    version=$(cat "$package_dir/package-version.txt")
-    tarball=$(sed -n 's/^tarball=//p' "$package_dir/checksums.ini")
-    upstream_url=$(sed -n 's/^upstream_url=//p' "$package_dir/checksums.ini")
+    tarball=$(PYTHONPATH=/sage/build python3 -c 'import sys; from sage_bootstrap.package import Package; print(Package(sys.argv[1]).tarball_filename)' "$name")
     if [[ "$name" == mcqd ]]; then
-        source=https://mirror.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
-    elif [[ "$name" == gap3 ]]; then
-        source=https://github.com/jmichel7/gap3-jm/archive/0b57c5c082880b52e46f20dd7c72d239324fe45c.tar.gz
-    elif [[ -n "$upstream_url" ]]; then
-        source=${upstream_url//VERSION/$version}
+        source=https://repo.msys2.org/mingw/sources/mingw-w64-mcqd-1.0.0-1.src.tar.zst
     else
-        source=${tarball//VERSION/$version}
+        source=$tarball
     fi
-    archive=/tmp/${tarball//VERSION/$version}
+    archive=/tmp/$tarball
+    printf 'Fetching %s from %s\n' "$name" "$source"
     (
         cd "$package_dir"
         /sage/build/bin/sage-download-file --allow-upstream "$source" "$archive"
     )
+    if [[ "$name" == mcqd ]]; then
+        printf '%s  %s\n' 6300a77f32961a816fd9271af4a3c6a022e9e2d7c2d9c58a43c2173c69bf7f99 "$archive" | sha256sum --check
+    fi
     build_dir=$(mktemp -d)
     source_dir="$build_dir/src"
     mkdir -p "$source_dir"
     tar -xf "$archive" -C "$source_dir" --strip-components=1
     if [[ "$name" == mcqd ]]; then
         tar -xf "$source_dir/mcqd-v1.0.0.tar.gz" -C "$source_dir" --strip-components=1
-        cp "$package_dir/CMakeLists.txt" "$source_dir/CMakeLists.txt"
     fi
+    (
+        cd "$source_dir"
+        /sage/build/bin/sage-apply-patches "$package_dir/patches"
+    )
     export PKG_NAME=$name
     if [[ "$name" == mcqd ]]; then
         (
@@ -82,6 +86,7 @@ install_sage_package() {
     else
         (
             cd "$build_dir"
+            cp "$package_dir/package-version.txt" .
             source "$package_dir/spkg-install.in"
         )
     fi
@@ -96,7 +101,7 @@ export GMP_INCDIR=/usr/include
 export BOOST_INCDIR=/usr/include
 export EIGEN_PATH=/usr/include/eigen3
 export GMP_CXX_LINK="-lgmpxx -lgmp"
-export BOOST_LINK=
+export BOOST_LINK=-lboost_serialization
 export NAUTY_INCLUDE=-I/sage/.venv/include/nauty
 export NAUTY_LINK=/sage/.venv/lib/libnauty.a
 for source_dir in src_indefinite src_spectra; do

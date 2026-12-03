@@ -68,15 +68,18 @@ REFERENCES:
 
 Limits of inductive valuations are discussed in [Mac1936I]_ and [Mac1936II]_. An
 overview can also be found in Section 4.6 of [Rüt2014]_.
+
+COPYRIGHT:
+
+Copyright (C) 2016-2017 Julian Rüth <julian.rueth@fsfe.org>
+
+LICENSE:
+
+Distributed under the terms of the GNU General Public License (GPL)
+as published by the Free Software Foundation; either version 2 of
+the License, or (at your option) any later version.
+https://www.gnu.org/licenses/
 """
-# ****************************************************************************
-#       Copyright (C) 2016-2017 Julian Rüth <julian.rueth@fsfe.org>
-#
-#  Distributed under the terms of the GNU General Public License (GPL)
-#  as published by the Free Software Foundation; either version 2 of
-#  the License, or (at your option) any later version.
-#                  https://www.gnu.org/licenses/
-# ****************************************************************************
 from sage.misc.abstract_method import abstract_method
 from .valuation import DiscretePseudoValuation, InfiniteDiscretePseudoValuation
 from sage.structure.factory import UniqueFactory
@@ -316,6 +319,13 @@ class LimitValuation_generic(DiscretePseudoValuation):
             1/2
             sage: u._approximation
             [ Gauss valuation induced by (x - 23)-adic valuation, v(y) = 1/2, v(y^2 - x + 23) = +Infinity ]
+
+        An infinite valuation cannot be improved further. Zero always has
+        infinite valuation; for inexact zero elements with leading zero
+        coefficients this may not be desirable. The algorithm's validity
+        over inexact fields remains uncertain. In the split case, if `s`
+        is an equivalence-unit then `t` has infinite valuation; if `t` is
+        an equivalence-unit then `s` has infinite valuation.
         """
 
     def _repr_(self):
@@ -389,6 +399,9 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
             sage: u = v._base_valuation
             sage: u.extensions(QQ['x'])
             [[ Gauss valuation induced by 2-adic valuation, v(x + 1) = 1/2 , … ]]
+
+        Over a different base field the Mac Lane approximants must be
+        recomputed, since the polynomial may split differently.
         """
         if self.domain() is ring:
             return [self]
@@ -397,8 +410,6 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
             if self.domain().base_ring().fraction_field() is ring.base_ring():
                 return [LimitValuation(self._initial_approximation.change_domain(ring),
                         self._G.change_ring(ring.base_ring()))]
-            # we need to recompute the mac lane approximants over this base
-            # ring because it could split differently
             pass
         return super().extensions(ring)
 
@@ -493,7 +504,6 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
         """
         from sage.rings.infinity import infinity
         if self._approximation(self._G) is infinity:
-            # an infinite valuation can not be improved further
             return
 
         approximations = self._approximation.mac_lane_step(self._G,
@@ -558,17 +568,12 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
         """
         from sage.rings.infinity import infinity
         if self._approximation(self._approximation.phi()) is infinity:
-            # an infinite valuation can not be improved further
             return
 
         if f == 0:
-            # zero always has infinite valuation (actually, this might
-            # not be desirable for inexact zero elements with leading
-            # zero coefficients.)
             return
 
         while not self._approximation.is_equivalence_unit(f):
-            # TODO: I doubt that this really works over inexact fields
             s = self._G.gcd(f)
             if s.is_constant():
                 self._improve_approximation()
@@ -577,11 +582,9 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
 
                 while True:
                     if self._approximation.is_equivalence_unit(s):
-                        # t has infinite valuation
                         self._G = t
                         return self._improve_approximation_for_call(f // s)
                     if self._approximation.is_equivalence_unit(t):
-                        # s has infinite valuation
                         self._G = s
                         return
 
@@ -629,11 +632,13 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
             sage: w = v.extension(L)
             sage: w.residue_ring()
             Finite Field of size 2
+
+        If the residue ring of the initial approximation is a field,
+        that approximation ends in `v(\phi)=\infty`.
         """
         R = self._initial_approximation.residue_ring()
         from sage.categories.fields import Fields
         if R in Fields():
-            # the approximation ends in v(phi)=infty
             return R
         from sage.rings.polynomial.polynomial_ring import PolynomialRing_generic
         assert (isinstance(R, PolynomialRing_generic))
@@ -656,27 +661,46 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
             True
             sage: valuations.LimitValuation(V[2], F) >= valuations.LimitValuation(V[2], G)
             True
+
+        Comparing distinct limits remains valid after evaluating a factor
+        of their common defining polynomial::
+
+            sage: S.<y> = QQ[]
+            sage: H = (y^2 + 7) * (y^2 + 9)
+            sage: A = QQ.valuation(2).mac_lane_approximants(H, require_incomparability=True)
+            sage: w = valuations.LimitValuation(A[0], H)
+            sage: u = valuations.LimitValuation(A[1], H)
+            sage: w(y^2 + 9)
+            +Infinity
+            sage: u(y^2 + 9)
+            1
+            sage: w >= u, u >= w
+            (False, False)
+            sage: v = valuations.LimitValuation(A[0], y^2 + 9)
+            sage: w >= v, v >= w
+            (True, True)
+
+        Two Mac Lane limit valuations over the same constant valuation
+        are either equal or incomparable. Their defining polynomials may
+        differ even for equal valuations. Comparable limits must select
+        the same factor, and the initial approximation must uniquely
+        single out a valuation (see :class:`LimitValuationFactory`).
+        The retained defining polynomials need not be equal or coprime:
+        evaluation may have refined only one of them. Equal limits must
+        both send each other's defining polynomial to infinity. Conversely,
+        if both do and the initial approximations are comparable, the
+        limit above the greater approximation is also an augmentation of
+        the smaller one sending its defining polynomial to infinity.
+        Uniqueness of that augmentation proves equality.
         """
         if other.is_trivial():
             return other.is_discrete_valuation()
         if isinstance(other, MacLaneLimitValuation):
             if self._approximation.restriction(self._approximation.domain().base_ring()) == other._approximation.restriction(other._approximation.domain().base_ring()):
-                # Two MacLane limit valuations v,w over the same constant
-                # valuation are either equal or incomparable; neither v>w nor
-                # v<w can hold everywhere.
-                # They are equal iff they approximate the same factor of their
-                # defining G. Note that they can be equal even if the defining
-                # G is different, so we need to make sure that this can not be
-                # the case.
-                self._improve_approximation_for_call(other._G)
-                other._improve_approximation_for_call(self._G)
-                if self._G != other._G:
-                    assert self._G.gcd(other._G).is_one()
+                from sage.rings.infinity import infinity
+                if self(other._G) is not infinity or other(self._G) is not infinity:
                     return False
 
-                # If the valuations are comparable, they must approximate the
-                # same factor of G (see the documentation of LimitValuation:
-                # the approximation must *uniquely* single out a valuation.)
                 return (self._initial_approximation >= other._initial_approximation
                         or self._initial_approximation <= other._initial_approximation)
 
@@ -738,6 +762,12 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
         has a huge impact on the runtime::
 
             sage: u.separating_element([ww,w,v,uu])  # not tested, takes forever
+
+        For the same restricted valuation, the key polynomial of the
+        initial approximant is expected to separate it from any other
+        approximant of an extension; the inequality is checked explicitly
+        (no counterexample is known). For distinct restricted valuations,
+        separation is by constants.
         """
         from .scaled_valuation import ScaledValuation_generic
         v = self.restriction(self.domain().base())
@@ -748,13 +778,9 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
             u = u._base_valuation
 
         if u == v:
-            # phi of the initial approximant must be good enough to separate it
-            # from any other approximant of an extension
             ret = self._initial_approximation.phi()
-            assert (self(ret) > other(ret))  # I could not come up with an example where this fails
+            assert (self(ret) > other(ret))
             return ret
-        # if the valuations are sane, it should be possible to separate
-        # them with constants
         return self.domain()(v._weakly_separating_element(u))
 
     def value_semigroup(self):
@@ -830,12 +856,13 @@ class MacLaneLimitValuation(LimitValuation_generic, InfiniteDiscretePseudoValuat
             sage: u = v.extension(L)
             sage: u.simplify(t + 1024, force=True)
             t
+
+        Improve the approximation until it computes a valid
+        simplification of `f`.
         """
         f = self.domain().coerce(f)
 
         self._improve_approximation_for_call(f)
-        # now _approximation is sufficiently precise to compute a valid
-        # simplification of f
 
         if error is None:
             error = self(f) if force else self.upper_bound(f)

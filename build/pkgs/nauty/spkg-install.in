@@ -21,7 +21,7 @@ multig nbrhoodg newedgeg pickg planarg productg ranlabg ransubg shortg showg
 subdivideg twohamg underlyingg uniqg vcolg watercluster2 NRswitchg"
 sdh_install $PROGRAMS "$SAGE_LOCAL/bin"
 
-sdh_install nauty.h "$SAGE_LOCAL/include/nauty"
+sdh_install nauty.h traces.h gtools.h schreier.h naurng.h naututil.h nausparse.h "$SAGE_LOCAL/include/nauty"
 
 cp nauty.a libnauty.a
 sdh_install libnauty.a "$SAGE_LOCAL/lib"

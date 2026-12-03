@@ -6,29 +6,33 @@ This module controls the various classes involved in doctesting.
 AUTHORS:
 
 - David Roe (2012-03-27) -- initial version, based on Robert Bradshaw's code.
+
+COPYRIGHT:
+
+- 2012-2013 David Roe <roed.math@gmail.com>
+- 2012-2013 Robert Bradshaw <robertwb@gmail.com>
+- 2012 William Stein <wstein@gmail.com>
+- 2013 R. Andrew Ohana
+- 2013-2014 Volker Braun
+- 2013-2018 Jeroen Demeyer <jdemeyer@cage.ugent.be>
+- 2013-2021 John H. Palmieri
+- 2017 Erik M. Bray
+- 2017-2021 Frédéric Chapoton
+- 2018 Sébastien Labbé
+- 2019 François Bissey
+- 2020-2023 Matthias Koeppe
+- 2022 Michael Orlitzky
+- 2022 Sebastian Oehms
+
+LICENSE:
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 2 of the License, or
+(at your option) any later version.
+
+https://www.gnu.org/licenses/
 """
-# ****************************************************************************
-#       Copyright (C) 2012-2013 David Roe <roed.math@gmail.com>
-#                     2012-2013 Robert Bradshaw <robertwb@gmail.com>
-#                     2012      William Stein <wstein@gmail.com>
-#                     2013      R. Andrew Ohana
-#                     2013-2014 Volker Braun
-#                     2013-2018 Jeroen Demeyer <jdemeyer@cage.ugent.be>
-#                     2013-2021 John H. Palmieri
-#                     2017      Erik M. Bray
-#                     2017-2021 Frédéric Chapoton
-#                     2018      Sébastien Labbé
-#                     2019      François Bissey
-#                     2020-2023 Matthias Koeppe
-#                     2022      Michael Orlitzky
-#                     2022      Sebastian Oehms
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, either version 2 of the License, or
-# (at your option) any later version.
-#                  https://www.gnu.org/licenses/
-# ****************************************************************************
 
 import importlib
 import json
@@ -63,7 +67,6 @@ from sage.env import (
 from sage.misc import randstate
 from sage.structure.sage_object import SageObject
 
-# Optional tags which are always automatically added
 
 auto_optional_tags = set()
 
@@ -120,10 +123,6 @@ class DocTestDefaults(SageObject):
             sage: 'sage' in D.optional
             True
         """
-        # NOTE that these are NOT the defaults used by the sage-runtests
-        # script (which is what gets invoked when running `sage -t`).
-        # These are only basic defaults when invoking the doctest runner
-        # from Python, which is not the typical use case.
         self.nthreads = 1
         self.serial = False
         self.timeout = -1
@@ -160,11 +159,6 @@ class DocTestDefaults(SageObject):
         self.baseline_stats_path = None
         self.format = "sage"
 
-        # sage-runtests contains more optional tags. Technically, adding
-        # auto_optional_tags here is redundant, since that is added
-        # automatically anyway. However, this default is still used for
-        # displaying user-defined optional tags and we don't want to see
-        # the auto_optional_tags there.
         if runtest_default:
             self.optional = ','.join(['sage', 'optional'])
         else:
@@ -172,12 +166,8 @@ class DocTestDefaults(SageObject):
         self.hide = ''
         self.probe = ''
 
-        # > 0: always run GC before every test
-        # < 0: disable GC
         self.gc = 0
 
-        # We don't want to use the real stats file by default so that
-        # we don't overwrite timings for the actual running doctests.
         self.stats_path = os.path.join(
             DOT_SAGE, "timings2.json" if runtest_default else "timings_dt_test.json")
         self.__dict__.update(kwds)
@@ -304,7 +294,6 @@ def skipfile(filename, tested_optional_tags=False, *,
         ext = '.rst.txt'
     else:
         _, ext = os.path.splitext(filename)
-    # .rst.txt appear in the installed documentation in subdirectories named "_sources"
     if ext not in ('.py', '.pyx', '.pxd', '.pxi', '.sage', '.spyx', '.rst', '.tex', '.rst.txt'):
         if log:
             log(f"Skipping '{filename}' because it does not have one of the recognized file name extensions")
@@ -320,7 +309,7 @@ def skipfile(filename, tested_optional_tags=False, *,
     if if_installed:
         module_name = get_basename(filename)
         try:
-            if not importlib.util.find_spec(module_name):  # tries to import the containing package
+            if not importlib.util.find_spec(module_name):
                 if log:
                     log(f"Skipping '{filename}' because module {module_name} is not present in the venv")
                 return True
@@ -434,27 +423,20 @@ class DocTestController(SageObject):
             sage: DC
             DocTest Controller
         """
-        # First we modify options to take environment variables into
-        # account and check compatibility of the user's specified
-        # options.
         if options.timeout < 0:
             if options.gdb or options.lldb or options.debug:
-                # Interactive debuggers: "infinite" timeout
                 options.timeout = 0
             elif options.valgrind or options.massif or options.cachegrind or options.omega:
-                # Non-interactive debuggers: 48 hours
                 options.timeout = int(os.getenv('SAGE_TIMEOUT_VALGRIND', 48 * 60 * 60))
             elif options.long:
                 options.timeout = int(os.getenv('SAGE_TIMEOUT_LONG', 30 * 60))
             else:
                 options.timeout = int(os.getenv('SAGE_TIMEOUT', 10 * 60))
-            # For non-default GC options, double the timeout
             if options.gc:
                 options.timeout *= 2
         if options.nthreads == 0:
             options.nthreads = int(os.getenv('SAGE_NUM_THREADS_PARALLEL', 1))
         if options.failed and not (args or options.new):
-            # If the user doesn't specify any files then we rerun all failed files.
             options.all = True
         if options.global_iterations == 0:
             options.global_iterations = int(os.environ.get('SAGE_TEST_GLOBAL_ITER', 1))
@@ -498,20 +480,14 @@ class DocTestController(SageObject):
             s = options.optional.lower()
             options.optional = set(s.split(','))
             if "all" in options.optional:
-                # Special case to run all optional tests
                 options.optional = True
             else:
-                # We replace the 'optional' tag by all optional
-                # packages for which the installed version matches the
-                # latest available version (this implies in particular
-                # that the package is actually installed).
                 if 'optional' in options.optional:
                     options.optional.discard('optional')
                     from sage.misc.package import list_packages
                     for pkg in list_packages('optional', local=True).values():
                         if pkg.name in options.hide:
                             continue
-                        # Skip features for which we have a more specific runtime feature test.
                         if pkg.name in ['bliss', 'coxeter3', 'mcqd', 'meataxe', 'sirocco', 'tdlib']:
                             continue
                         if pkg.is_installed() and pkg.installed_version == pkg.remote_version:
@@ -520,7 +496,6 @@ class DocTestController(SageObject):
                     from sage.features import package_systems
                     options.optional.update(system.name
                                             for system in package_systems())
-                # Check that all tags are valid
                 for o in options.optional:
                     if o.startswith('!'):
                         if not optional_tag_regex.search(o[1:]):
@@ -541,10 +516,8 @@ class DocTestController(SageObject):
             else:
                 options.probe = set(s.split(','))
                 if "all" in options.probe:
-                    # Special case to probe all features that are not present
                     options.probe = True
                 else:
-                    # Check that all tags are valid
                     for o in options.probe:
                         if not optional_tag_regex.search(o):
                             raise ValueError('invalid optional tag {!r}'.format(o))
@@ -554,10 +527,8 @@ class DocTestController(SageObject):
         self.files = args
         if options.logfile:
             if not isinstance(options.logfile, str):
-                # file from sage-runtests
                 self.logfile = options.logfile
             else:
-                # string from DocTestDefaults
                 try:
                     self.logfile = open(options.logfile, 'a')
                 except OSError:
@@ -566,20 +537,13 @@ class DocTestController(SageObject):
         else:
             self.logfile = None
 
-        # Flush any diagnostic messages we just printed
         sys.stdout.flush()
         sys.stderr.flush()
 
-        # In serial mode, we run just one process. Then the doctests
-        # will interfere with the output logging (both use stdout).
-        # To solve this, we create real_stdout which will always
-        # write to the actual standard output, regardless of
-        # redirections.
         if options.serial:
             self._real_stdout = os.fdopen(os.dup(sys.stdout.fileno()), "w")
             self._close_stdout = True
         else:
-            # Parallel mode: no special tricks needed
             self._real_stdout = sys.stdout
             self._close_stdout = False
 
@@ -630,13 +594,9 @@ class DocTestController(SageObject):
             sage: DC.options.warn_long
             5.00000000000000
         """
-        # default is -1.0
-        if self.options.warn_long >= 0:     # Specified on the command line
+        if self.options.warn_long >= 0:
             return
 
-        # The developer's guide says that even a "long time" test
-        # should ideally complete in under five seconds, so we're
-        # being rather generous here.
         self.options.warn_long = 5.0
         if self.options.long:
             self.options.warn_long = 30.0
@@ -702,7 +662,6 @@ class DocTestController(SageObject):
             sage: DC.baseline_stats['sage.doctest.control']
             {'failed': True}
         """
-        # Simply ignore non-existing files
         if not os.path.exists(filename):
             return
 
@@ -742,7 +701,6 @@ class DocTestController(SageObject):
             sage: DC.stats['sage.doctest.control']
             {'walltime': 1.0}
         """
-        # Simply ignore non-existing files
         if not os.path.exists(filename):
             return
 
@@ -869,8 +827,6 @@ class DocTestController(SageObject):
         """
         opj = os.path.join
         from sage.env import SAGE_DOC, SAGE_DOC_SRC, SAGE_ROOT, SAGE_ROOT_GIT, SAGE_SRC
-        # SAGE_ROOT_GIT can be None on distributions which typically
-        # only have the SAGE_LOCAL install tree but not SAGE_ROOT
         if SAGE_ROOT_GIT is not None:
             have_git = os.path.exists(SAGE_ROOT_GIT)
         else:
@@ -901,10 +857,6 @@ class DocTestController(SageObject):
                 return all_installed_modules()
             self.log("Doctesting entire Sage library.")
             self.files.append(opj(SAGE_SRC, 'sage'))
-            # Only test sage_setup and sage_docbuild if the relevant
-            # imports work. They may not work if not in a build
-            # environment or if the documentation build has been
-            # disabled.
             try:
                 import sage_setup
                 self.files.append(opj(SAGE_SRC, 'sage_setup'))
@@ -932,7 +884,6 @@ class DocTestController(SageObject):
             all_doc_sources()
 
         elif self.options.new and have_git:
-            # Get all files changed in the working repo.
             self.log("Doctesting files changed since last git commit")
             import subprocess
             change = subprocess.check_output(["git",
@@ -1019,7 +970,7 @@ class DocTestController(SageObject):
                                 yield os.path.join(root, file)
                 elif not skipfile(path, bool(self.options.optional),
                                   if_installed=self.options.if_installed,
-                                  log=self.log):  # log when directly specified filenames are skipped
+                                  log=self.log):
                     yield path
         paths = list(expand())
         if self.options.all_except is not None:
@@ -1027,7 +978,7 @@ class DocTestController(SageObject):
             if not paths_to_remove.issubset(paths):
                 raise ValueError(f"--all-except includes {paths_to_remove - set(paths)}, "
                                  f"which are not found in {paths}")
-            paths = [path for path in paths if path not in paths_to_remove]  # keep duplicates
+            paths = [path for path in paths if path not in paths_to_remove]
         self.sources = [FileDocTestSource(path, self.options) for path in paths]
 
     def filter_sources(self):
@@ -1050,7 +1001,6 @@ class DocTestController(SageObject):
             sage: len(DC.sources)
             1
         """
-        # Filter the sources to only include those with failing doctests if the --failed option is passed
         if self.options.failed:
             self.log("Only doctesting files that failed last test.")
 
@@ -1238,7 +1188,6 @@ class DocTestController(SageObject):
         """
         self.stats.update(self.reporter.stats)
         self.save_stats(self.options.stats_path)
-        # Close the logfile
         if final and self.logfile is not None:
             self.logfile.close()
             self.logfile = None
@@ -1281,20 +1230,17 @@ class DocTestController(SageObject):
         """
         cmd = f"{shlex.quote(sys.executable)} -m sage.doctest --serial "
         opt = dict_difference(self.options.__dict__, DocTestDefaults(runtest_default=True).__dict__)
-        # Options with no argument
         for o in ("all", "installed", "long", "initial", "exitfirst",
                   "force_lib", "if_installed", "abspath", "verbose",
                   "debug", "only_errors", "failed", "new",
                   "show_skipped"):
             if o in opt:
                 cmd += "--%s " % o.replace('_', '-')
-        # Options with one argument
         for o in ("timeout", "die_timeout", "logfile", "warn_long", "randorder",
                   "random_seed", "global_iterations", "file_iterations",
                   "environment", "baseline_stats_path", "stats_path"):
             if o in opt:
                 cmd += "--%s=%s " % (o.replace('_', '-'), opt[o])
-        # One with a different dest
         if "target_walltime" in opt:
             cmd += "--%s=%s " % ("short", opt[o])
         if "optional" in opt:
@@ -1378,7 +1324,7 @@ class DocTestController(SageObject):
             if opt.omega:
                 toolname = "omega"
             if "%s" in flags:
-                flags %= toolname + ".%p"  # replace %s with toolname
+                flags %= toolname + ".%p"
         cmd += flags + sage_cmd
 
         sys.stdout.flush()
@@ -1388,7 +1334,6 @@ class DocTestController(SageObject):
         if testing:
             return
 
-        # Setup signal handlers.
         init_cysignals()
 
         import signal
@@ -1467,7 +1412,7 @@ class DocTestController(SageObject):
             sage: with open(filename, 'w') as f:
             ....:     f.write(test_hide)
             ....:     f.close()
-            714
+            758
             sage: DF = DocTestDefaults(hide='buckygen,all')
             sage: DC = DocTestController(DF, [filename])
             sage: DC.run()
@@ -1531,8 +1476,6 @@ class DocTestController(SageObject):
                 return 2
             return self.run_val_gdb()
         self.create_run_id()
-        # SAGE_ROOT_GIT can be None on distributions which typically
-        # only have the SAGE_LOCAL install tree but not SAGE_ROOT
         if (SAGE_ROOT_GIT is not None) and os.path.isdir(SAGE_ROOT_GIT):
             import subprocess
             try:
@@ -1652,11 +1595,8 @@ def run_doctests(module, options=None):
         options = DocTestDefaults()
     DC = DocTestController(options, F)
 
-    # Determine whether we're in doctest mode
     save_dtmode = sage.doctest.DOCTEST_MODE
 
-    # We need the following if we're not in DOCTEST_MODE
-    # Tell IPython to avoid colors: it screws up the output checking.
     if not save_dtmode:
         if options.debug:
             raise ValueError("You should not try to run doctests with a debugger from within Sage: IPython objects to embedded shells")
@@ -1677,10 +1617,6 @@ def run_doctests(module, options=None):
             IP.config.TerminalInteractiveShell.colors = old_config_color
 
 
-###############################################################################
-# Declaration of doctest strings
-###############################################################################
-
 test_hide = r"""r{quotmark}
 {prompt}: next(graphs.fullerenes(20))
 Traceback (most recent call last):
@@ -1699,10 +1635,11 @@ FeatureNotPresentError: benzene is not available.
 1
 {prompt}: from sage.matrix.matrix_space import get_matrix_class
 {prompt}: get_matrix_class(GF(25,'x'), 4, 4, False, 'meataxe')
-Failed lazy import:
-meataxe is not available.
+Traceback (most recent call last):
+ ...
+FeatureNotPresentError: meataxe is not available.
 ...
 {prompt}: get_matrix_class(GF(25,'x'), 4, 4, False, 'meataxe')  # optional - meataxe
 <class 'sage.matrix.matrix_gfpn_dense.Matrix_gfpn_dense'>
 {quotmark}
-""".format(quotmark='"""', prompt='sage')  # using prompt to hide these lines from _test_enough_doctests
+""".format(quotmark='"""', prompt='sage')
