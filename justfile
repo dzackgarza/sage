@@ -23,7 +23,7 @@ research-environment-venv:
     uv sync --python "${sage_python_version}" --frozen --inexact --no-install-project --group research-environment --group research-environment-tests "${reinstall[@]}"
 
 [private]
-research-environment-sage:
+research-environment-sage math="auto":
     #!/usr/bin/env bash
     set -euo pipefail
     sage_root="{{justfile_directory()}}"
@@ -43,12 +43,18 @@ research-environment-sage:
         -Dbuildtype=release -Db_ndebug=if-release -Db_vscrt=md --default-library=static
         "--native-file=${native_file}"
         --prefix "${sage_environment}" -Dpython.install_env=prefix
+        "-Dc_args=-I${sage_environment}/include"
+        "-Dcpp_args=-I${sage_environment}/include"
+        "-Dc_link_args=-L${sage_environment}/lib"
+        "-Dcpp_link_args=-L${sage_environment}/lib"
     )
-    if [ ! -f "${sage_build_path}/meson-private/coredata.dat" ]; then
-        meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}"
-    elif [ "$(meson introspect --buildoptions "${sage_build_path}" | python -c 'import json, sys; print(next(o["value"] for o in json.load(sys.stdin) if o["name"] == "prefix"))')" != "${sage_environment}" ]; then
-        meson configure "${sage_build_path}" --prefix "${sage_environment}" -Dpython.install_env=prefix
+    if [ "{{math}}" = enabled ]; then
+        setup_arguments+=(-Dsirocco=enabled -Dmcqd=enabled -Dtdlib=enabled -Dmeataxe=enabled)
     fi
+    if [ -f "${sage_build_path}/meson-private/coredata.dat" ]; then
+        setup_arguments+=(--reconfigure --clearcache)
+    fi
+    meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}"
     meson compile -C "${sage_build_path}"
     meson install -C "${sage_build_path}"
 
@@ -80,7 +86,7 @@ research-environment-lean:
 [private]
 research-environment-math:
     bash docker/provision-math-packages.sh
-    just research-environment-sage
+    just research-environment-sage enabled
     /sage/.venv/bin/python -m pytest docker/test_math_environment.py
 
 [private]
