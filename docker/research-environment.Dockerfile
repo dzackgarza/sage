@@ -209,7 +209,7 @@ RUN set -eu; \
     test -f "$SAGE_LOCAL/include/pari/pari.h"; \
     cd /; rm -rf /tmp/pari /tmp/pari.tar.gz
 
-FROM base AS environment
+FROM base AS ci-environment
 
 RUN set -eu; \
     curl -LsSf -o /tmp/julia.tar.gz https://julialang-s3.julialang.org/bin/linux/x64/1.12/julia-1.12.7-linux-x86_64.tar.gz; \
@@ -246,12 +246,6 @@ COPY pyproject.toml uv.lock justfile /sage/
 
 ENV CCACHE_DIR=/ccache
 
-ENV ELAN_HOME=/opt/elan
-ENV PATH=/opt/elan/bin:$PATH
-RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-    | sh -s -- -y --no-modify-path --default-toolchain none \
- && elan --version
-
 RUN --mount=type=cache,target=/ccache \
     echo "mathlib head is resolved during Lean provisioning" \
  && just research-environment-venv
@@ -265,9 +259,6 @@ RUN --mount=type=cache,target=/ccache \
 COPY docker/install-research-repositories.sh /sage/docker/
 COPY docker/research-repositories.txt /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
-COPY docker/provision-lean-packages.sh /sage/docker/
-RUN --mount=type=cache,target=/ccache just research-environment-lean \
- && rm -rf /root/.cache/mathlib
 COPY docker/provision-math-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache bash docker/provision-math-packages.sh
 RUN --mount=type=cache,target=/ccache just research-environment-sage enabled
@@ -281,6 +272,22 @@ RUN set -eu; \
     HOME=/root /sage/.venv/bin/python -c 'import juliapkg; juliapkg.resolve()'; \
     chmod -R a+rX /opt/julia-depot; \
     echo "depot resolved at build time against $("$jl" --version)"
+
+FROM ci-environment AS ci
+
+COPY . /sage
+
+FROM ci-environment AS environment
+
+ENV ELAN_HOME=/opt/elan
+ENV PATH=/opt/elan/bin:$PATH
+RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+    | sh -s -- -y --no-modify-path --default-toolchain none \
+ && elan --version
+
+COPY docker/provision-lean-packages.sh /sage/docker/
+RUN --mount=type=cache,target=/ccache just research-environment-lean \
+ && rm -rf /root/.cache/mathlib
 
 RUN set -eu; \
     touch /tmp/before-kernels; \

@@ -13,6 +13,7 @@ jobs:
     outputs:
       image_tag: ${{ steps.image-tag.outputs.tag }}
       source_sha: ${{ inputs.sage_source_sha || github.sha }}
+      ci_image_tag: ${{ steps.image-tag.outputs.tag }}-ci
     steps:
       - name: Check out the complete Sage build context
         uses: actions/checkout@v4
@@ -102,6 +103,20 @@ jobs:
 '
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache,mode=max
+      - name: Build and publish the CI image for this repository's consumer jobs
+        if: steps.image-tag.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: sage-source
+          file: sage-source/docker/research-environment.Dockerfile
+          target: ci
+          outputs: type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
+          tags: ghcr.io/${{ github.repository_owner }}/sage:${{ steps.image-tag.outputs.tag }}-ci
+          labels: org.opencontainers.image.revision=${{ inputs.sage_source_sha || github.sha }}
+          cache-from: |
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache-ci
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache-ci,mode=max
       - name: Extract the compiler cache from BuildKit
         if: always()
         uses: reproducible-containers/buildkit-cache-dance@v3.4.0
@@ -118,7 +133,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.image_tag) }}
+      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.ci_image_tag) }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -179,7 +194,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.image_tag) }}
+      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.ci_image_tag) }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -242,7 +257,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.image_tag) }}
+      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.ci_image_tag) }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -309,7 +324,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.image_tag) }}
+      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.ci_image_tag) }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -361,7 +376,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.image_tag) }}
+      image: ${{ inputs.image || format('ghcr.io/{0}/sage:{1}', github.repository_owner, needs.publish.outputs.ci_image_tag) }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
