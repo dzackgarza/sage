@@ -123,6 +123,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Report the runner disk left after the image is unpacked
+        run: df -h /
       - name: Verify the image embeds the requested patch and base revisions
         env:
           SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
@@ -182,6 +184,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Report the runner disk left after the image is unpacked
+        run: df -h /
       - name: Verify the image embeds the requested patch and base revisions
         env:
           SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
@@ -243,6 +247,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Report the runner disk left after the image is unpacked
+        run: df -h /
       - name: Verify the image embeds the requested patch and base revisions
         env:
           SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
@@ -308,6 +314,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Report the runner disk left after the image is unpacked
+        run: df -h /
       - name: Verify the image embeds the requested patch and base revisions
         env:
           SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
@@ -358,6 +366,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Report the runner disk left after the image is unpacked
+        run: df -h /
       - name: Verify the image embeds the requested patch and base revisions
         env:
           SAGE_SOURCE_SHA: ${{ inputs.expected_source_revision || needs.publish.outputs.source_sha }}
