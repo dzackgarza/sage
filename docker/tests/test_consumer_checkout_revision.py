@@ -29,7 +29,8 @@ WORKFLOW = Path(
     )
 )
 INSTALL = "Install the checked-out sage-extensions source"
-VERIFY_RECORD = "Verify the stage record names the checkout the job installed"
+REPRODUCE = "Reproduce the stage-1"
+VERIFY = "<<'VERIFY'"
 SHIPPED = "/repos/sage-extensions"
 OTHER = "/__w/other/sage-extensions"
 WORKSPACE = "/__w/sage/sage"
@@ -73,6 +74,7 @@ def revision_after(blocks: list[str]) -> subprocess.CompletedProcess:
             "set -eu",
             f"mkdir -p {os.path.dirname(WORKSPACE)} \"$HOME\"",
             f"cp -a {SHIPPED} {WORKSPACE}",
+            *consumer_checkout(),
             f"chown -R {RUNNER_UID}:{RUNNER_UID} {WORKSPACE}",
             f"cd {WORKSPACE}",
             *blocks,
@@ -116,23 +118,51 @@ def verdicts(stdout: str) -> dict[str, str]:
     said = {}
     for line in stdout.splitlines():
         name, equal, status = line.partition("=")
-        if equal and name in {"naming", "absent", "another"}:
+        if equal and name in {"fresh", "empty", "reused", "untimed", "another"}:
             said[name] = status
     return said
 
 
 def the_record_verification() -> str:
-    """The step of the workflow that compares the stage record with the checkout."""
+    """The step text that checks the stage records this run wrote before comparing output."""
     jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
-    found = [
+    runs = [
         step["run"]
-        for job in jobs.values()
-        for step in job.get("steps", [])
-        if step.get("name") == VERIFY_RECORD
+        for step in jobs["consumer-records"]["steps"]
+        if step.get("name", "").startswith(REPRODUCE)
     ]
-    assert found, f"no job of {WORKFLOW} has the step {VERIFY_RECORD!r}"
-    assert "${{" not in found[0], found[0]
-    return found[0]
+    assert runs, f"no step of consumer-records starts with {REPRODUCE!r}"
+    bodies = []
+    for run in runs:
+        assert VERIFY in run, f"the step whose run starts {run[:40]!r} verifies no stage record"
+        assert run.index(VERIFY) < run.index("<<'COMPARE'"), (
+            "the stage record is verified after the output comparison, not before it"
+        )
+        assert "/tmp/${record}.seen" in run, (
+            "the step does not record which stage files were there before the script ran, so a "
+            "record from an earlier run could answer for this one"
+        )
+        body = run.split(VERIFY, 1)[1].split("\n", 1)[1].split("\nVERIFY\n", 1)[0]
+        bodies.append(body)
+    assert len(set(bodies)) == 1, "the two record steps verify the stage record differently"
+    return bodies[0] + "\n"
+
+
+def the_record_comparison() -> str:
+    """The `COMPARE` body the consumer-records steps run on each reproduced record."""
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    runs = [
+        step["run"]
+        for step in jobs["consumer-records"]["steps"]
+        if step.get("name", "").startswith(REPRODUCE)
+    ]
+    bodies = []
+    for run in runs:
+        assert "<<'COMPARE'" in run, f"the step whose run starts {run[:40]!r} compares no record"
+        body = run.split("<<'COMPARE'", 1)[1].split("\n", 1)[1].split("\nCOMPARE\n", 1)[0]
+        bodies.append(body)
+    assert len(set(bodies)) == 1, "the two record steps compare records differently"
+    return bodies[0] + "\n"
 
 
 def consumer_checkout() -> list[str]:
@@ -140,7 +170,8 @@ def consumer_checkout() -> list[str]:
 
     The job checks out the repository's main branch; the image ships the commit its own build
     resolved, hours earlier. When the image already ships that commit, the one before it is
-    still a commit of this repository, and still not the image's.
+    still a commit of this repository, and still not the image's. A blobless clone fetches the
+    blobs the checkout needs from the remote, as the job's own checkout does.
     """
     return [
         f"consumer=$(git -c safe.directory='*' -C {WORKSPACE} rev-parse origin/main)",
@@ -151,8 +182,51 @@ def consumer_checkout() -> list[str]:
     ]
 
 
+def one_real_record(verification: str, comparison: str) -> subprocess.CompletedProcess:
+    """The workflow's own steps over the one record its timed stage is the acceptance for."""
+    image = os.environ.get("SAGE_IMAGE")
+    assert image, "SAGE_IMAGE names the published image this test runs the steps in"
+    blocks = git_configuration_and_install(jobs_installing_the_checkout()["consumer-records"])
+    script = "\n".join(
+        [
+            "set -eu",
+            f"mkdir -p {os.path.dirname(WORKSPACE)} \"$HOME\"",
+            f"cp -a {SHIPPED} {WORKSPACE}",
+            *consumer_checkout(),
+            f"chown -R {RUNNER_UID}:{RUNNER_UID} {WORKSPACE}",
+            f"cd {WORKSPACE}",
+            *blocks,
+            "checkout=/repos/research",
+            "record=coble_TEn-dictionaries",
+            'before="/tmp/${record}.seen"',
+            'ls "${GITHUB_WORKSPACE}"/.timings/stages-*.jsonl 2>/dev/null > "${before}" || true',
+            'PYTHONPATH="${checkout}/src" \\',
+            '  /sage/.venv/bin/python "${checkout}/computations/reports/${record}.py" '
+            '> "/tmp/${record}.out" 2>&1',
+            "cat > /tmp/verify.py <<'VERIFICATION'",
+            verification,
+            "VERIFICATION",
+            f"/sage/.venv/bin/python /tmp/verify.py {WORKSPACE} \"${{record}}\" \"${{before}}\"",
+            "cat > /tmp/compare.py <<'COMPARISON'",
+            comparison,
+            "COMPARISON",
+            "/sage/.venv/bin/python /tmp/compare.py "
+            '"/repos/research/computations/reports/${record}-run.txt" "/tmp/${record}.out" '
+            '"${record}"',
+        ]
+    )
+    return subprocess.run(
+        [
+            "docker", "run", "--rm", "-u", "0",
+            "-e", "HOME=/github/home", "-e", f"GITHUB_WORKSPACE={WORKSPACE}",
+            image, "bash", "-c", script,
+        ],
+        capture_output=True, text=True, timeout=600, check=False,
+    )
+
+
 def record_verdicts(block: str) -> subprocess.CompletedProcess:
-    """The verification's exit status for a record that names the checkout, none, and another."""
+    """The verification's status for a fresh record, a reused one, an untimed record, another."""
     image = os.environ.get("SAGE_IMAGE")
     assert image, "SAGE_IMAGE names the published image this test runs the steps in"
     script = "\n".join(
@@ -162,19 +236,35 @@ def record_verdicts(block: str) -> subprocess.CompletedProcess:
             f"cp -a {SHIPPED} {WORKSPACE}",
             f"cp -a {SHIPPED} {OTHER}",
             *consumer_checkout(),
-            # A stage record the library writes in each checkout, each naming that checkout's
-            # own commit: the consumer's, and the image's, which the consumer one does not hold.
+            f"git -c safe.directory='*' -C {OTHER} checkout --quiet --detach "
+            f"\"$(git -c safe.directory='*' -C {OTHER} rev-parse \"$consumer~1\")\"",
+            # One stage record the library writes in each checkout, each naming that checkout's
+            # own commit: the consumer's, and the commit before it.
             f"PYTHONPATH={WORKSPACE}/src {TIMED_STAGE}",
             f"PYTHONPATH={OTHER}/src {TIMED_STAGE}",
-            "cat > /tmp/verify <<'VERIFICATION'",
+            "cat > /tmp/verify.py <<'VERIFICATION'",
             block,
             "VERIFICATION",
             "set +e",
-            f"GITHUB_WORKSPACE={WORKSPACE} bash /tmp/verify; echo \"naming=$?\"",
-            f"rm -rf {WORKSPACE}/.timings; GITHUB_WORKSPACE={WORKSPACE} bash /tmp/verify; echo \"absent=$?\"",
+            ": > /tmp/nothing.seen",
+            f"/sage/.venv/bin/python /tmp/verify.py {WORKSPACE} "
+            f"coble_TEn-dictionaries /tmp/nothing.seen; echo \"fresh=$?\"",
+            f"rm -rf {WORKSPACE}/.timings",
+            f"mkdir -p {WORKSPACE}/.timings",
+            'head="$(git -c safe.directory=\'*\' -C ' + WORKSPACE + ' rev-parse HEAD)"',
+            f": > {WORKSPACE}/.timings/stages-${{head:0:12}}-20260101T000000000000Z-1.jsonl",
+            "/sage/.venv/bin/python /tmp/verify.py "
+            f"{WORKSPACE} coble_TEn-dictionaries /tmp/nothing.seen; echo \"empty=$?\"",
+            f"ls {WORKSPACE}/.timings/stages-*.jsonl > /tmp/all.seen",
+            f"/sage/.venv/bin/python /tmp/verify.py {WORKSPACE} "
+            f"coble_TEn-dictionaries /tmp/all.seen; echo \"reused=$?\"",
+            f"/sage/.venv/bin/python /tmp/verify.py {WORKSPACE} "
+            f"coble_isotropic_orbits /tmp/all.seen; echo \"untimed=$?\"",
+            f"rm -rf {WORKSPACE}/.timings",
             f"mkdir -p {WORKSPACE}/.timings",
             f"cp {OTHER}/.timings/stages-*.jsonl {WORKSPACE}/.timings/",
-            f"GITHUB_WORKSPACE={WORKSPACE} bash /tmp/verify; echo \"another=$?\"",
+            f"/sage/.venv/bin/python /tmp/verify.py {WORKSPACE} "
+            f"coble_TEn-dictionaries /tmp/nothing.seen; echo \"another=$?\"",
         ]
     )
     return subprocess.run(
@@ -201,12 +291,23 @@ def test_the_installed_checkout_names_its_head(job: str) -> None:
     # The image's checkout answers with its own revision, or it does not carry the module at
     # all -- and then a shipped import fails instead of answering with the consumer's revision.
     assert said["shipped-emitted"] in {said["shipped"], "not-shipped"}, said
+    print(finished.stdout.strip())
+
+
+def test_the_record_the_job_reproduces_names_the_checkout() -> None:
+    verification = the_record_verification()
+    finished = one_real_record(verification, the_record_comparison())
+    assert finished.returncode == 0, finished.stdout[-3000:] + finished.stderr[-3000:]
+    print(finished.stdout.strip())
 
 
 def test_the_stage_record_names_the_checkout_the_job_installed() -> None:
     finished = record_verdicts(the_record_verification())
     assert finished.returncode == 0, finished.stderr[-3000:]
     said = verdicts(finished.stdout)
-    assert said["naming"] == "0", finished.stdout[-3000:]
-    assert said["absent"] != "0", finished.stdout[-3000:]
+    assert said["fresh"] == "0", finished.stdout[-3000:]
+    assert said["empty"] != "0", finished.stdout[-3000:]
+    assert said["reused"] != "0", finished.stdout[-3000:]
+    assert said["untimed"] == "0", finished.stdout[-3000:]
     assert said["another"] != "0", finished.stdout[-3000:]
+    print(finished.stdout.strip())
