@@ -76,6 +76,7 @@ def stubs_for(tmp_path: Path, omit: tuple[str, ...] = (), no_tex: tuple[str, ...
             "    raise SystemExit(0)\n"
             "pathlib.Path(sys.argv[-1]).with_suffix('.png').write_bytes(b'\\x89PNG')\n"
         ),
+        "inkscape": "print('Inkscape 1.4')\n",
         "kpsewhich": (
             f"import sys\nno_tex = {list(no_tex)!r}\n"
             "name = sys.argv[1]\n"
@@ -139,7 +140,7 @@ def test_a_pandoc_without_the_partials_of_the_templates_fails_the_check(tmp_path
     assert "passoptions.latex" in result.stderr, result.stderr
 
 
-@pytest.mark.parametrize("missing", ["quarto", "pandoc", "pdf2svg", "pdftoppm", "node", "lualatex", "kpsewhich"])
+@pytest.mark.parametrize("missing", ["quarto", "pandoc", "pdf2svg", "pdftoppm", "inkscape", "node", "lualatex", "kpsewhich"])
 def test_an_absent_tool_fails_the_check_naming_it(tmp_path, missing):
     result = run_block(tmp_path, stubs_for(tmp_path, omit=(missing,)))
     assert result.returncode != 0, result.stdout

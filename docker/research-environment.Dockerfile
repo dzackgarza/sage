@@ -56,7 +56,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 RUN apt-get update \
- && apt-get install -y texlive-full pdf2svg poppler-utils nodejs unzip xz-utils \
+ && apt-get install -y texlive-full pdf2svg poppler-utils inkscape nodejs unzip xz-utils \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 

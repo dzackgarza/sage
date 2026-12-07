@@ -843,7 +843,7 @@ crossref = subprocess.run(
 )
 assert "See fig. 1." in " ".join(crossref.stdout.split()), crossref.stdout
 
-document_tools = ["quarto", "pandoc", "pdf2svg", "pdftoppm", "kpsewhich", "node", "lualatex"]
+document_tools = ["quarto", "pandoc", "pdf2svg", "pdftoppm", "inkscape", "kpsewhich", "node", "lualatex"]
 absent = [tool for tool in document_tools if shutil.which(tool) is None]
 assert not absent, f"the image carries no {absent}"
 
