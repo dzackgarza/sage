@@ -496,6 +496,9 @@ ENV CCACHE_DIR=/ccache
 # built inside it -- and install-research-repositories.sh provisions it and binds
 # every Lean checkout under /repos to it (docker/provision-lean-packages.sh). No
 # revision is written here: every build resolves the head, and records it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bubblewrap \
+ && rm -rf /var/lib/apt/lists/*
 ENV ELAN_HOME=/opt/elan
 ENV PATH=/opt/elan/bin:$PATH
 RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \

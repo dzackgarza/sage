@@ -673,6 +673,10 @@ subprocess.run(
 )
 
 # ---- the image's one shared Lean project (sage#13) ---------------------------
+# Native `lake check` and `lake comparator` use this executable for their sandbox.
+# Namespace creation also depends on the consumer runtime's security policy.
+subprocess.run(["bwrap", "--version"], check=True, timeout=10)
+
 # The image carries mathlib4 at the head of its master branch, on the toolchain
 # that revision pins, with its whole dependency closure built inside /opt/mathlib
 # and Mathlib's oleans from the official cache.

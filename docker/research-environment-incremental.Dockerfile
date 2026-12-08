@@ -22,6 +22,11 @@ ENV PKG_CONFIG_PATH=/sage/.venv/lib/pkgconfig
 # Normaliz the venv carries (sage#31).
 ENV NORMALIZ_LOCAL_DIR=/sage/.venv
 
+# Native Lake checking needs bubblewrap even when the inherited image predates it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bubblewrap \
+ && rm -rf /var/lib/apt/lists/*
+
 # The source arrives through a bind mount, so no layer stores a second copy of it.
 RUN --mount=type=bind,source=.,target=/tmp/sage-source \
     rsync --recursive --links --checksum \
