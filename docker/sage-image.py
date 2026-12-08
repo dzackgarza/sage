@@ -33,6 +33,7 @@ the image.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -455,7 +456,13 @@ def main(argv: list[str]) -> int:
                 raise SystemExit(f"no image unpacked in {options.cache}; run fetch first")
         else:
             if options.command == "fetch" or not stamp_path(options.cache).exists():
-                record = unpack(options.cache, options.image, options.reference, options.digest)
+                options.cache.mkdir(parents=True, exist_ok=True)
+                with (options.cache / "image.lock").open("a") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        raise SystemExit(f"another fetch is updating {options.cache}") from None
+                    record = unpack(options.cache, options.image, options.reference, options.digest)
             else:
                 record = read_stamp(options.cache) or {}
             if options.digest and record.get("manifest") != options.digest:
