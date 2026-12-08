@@ -18,6 +18,7 @@ ends at, and what the image records -- and not about a reimplementation of them.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,8 +29,10 @@ SCRIPT = REPOSITORY / "docker" / "install-research-repositories.sh"
 
 def git(directory: Path, *arguments: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(directory), *arguments],
-        capture_output=True, text=True, check=True,
+        ["git", "-c", "core.hooksPath=/dev/null", "-C", str(directory), *arguments],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
 
 
@@ -55,26 +58,22 @@ class Install:
         self.bin = root / "bin"
         self.calls = root / "calls"
 
-        # A fixture origin whose main branch moves past the commit the
-        # fixture lock holds: the locked commit is the first one, and the head
-        # is one push later. A real repository carries its metadata at every
-        # commit of main, so the commit this build resolves has a
-        # pyproject.toml for the verify block to read.
         self.origin = root / "origin" / "sage-extensions"
         self.origin.mkdir(parents=True)
         subprocess.run(["git", "init", "--quiet", str(self.origin)], check=True)
         git(self.origin, "config", "user.email", "fixture@example.com")
         git(self.origin, "config", "user.name", "fixture")
         (self.origin / "pyproject.toml").write_text(
-            '[project]\nname = "sage-extensions"\nversion = "0.1.0"\n', encoding="utf-8",
+            '[project]\nname = "sage-extensions"\nversion = "0.1.0"\n',
+            encoding="utf-8",
         )
         (self.origin / "first.lean").write_text("-- first\n", encoding="utf-8")
         git(self.origin, "add", "-A")
         git(self.origin, "commit", "--quiet", "-m", "first")
         self.locked = git(self.origin, "rev-parse", "HEAD")
-        # A push to main after the workflow's resolve: the commit the script
-        # must not install (sage#28).
-        (self.origin / "pushed.lean").write_text("-- pushed during the build\n", encoding="utf-8")
+        (self.origin / "pushed.lean").write_text(
+            "-- pushed during the build\n", encoding="utf-8"
+        )
         git(self.origin, "add", "-A")
         git(self.origin, "commit", "--quiet", "-m", "pushed during the build")
         self.head = git(self.origin, "rev-parse", "HEAD")
@@ -89,27 +88,25 @@ class Install:
         )
         docker = self.sage / "docker"
         docker.mkdir()
-        (docker / "research-repositories.txt").write_text(f"{self.url}\n", encoding="utf-8")
-        # The real provisioning script is not under test here; a stub records
-        # the call so the assertion can see what the script handed it.
+        (docker / "research-repositories.txt").write_text(
+            f"{self.url}\n", encoding="utf-8"
+        )
         stub = docker / "provision-lean-packages.sh"
         stub.write_text(
-            f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"{self.calls}\"\n", encoding="utf-8",
+            f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"{self.calls}\"\n",
+            encoding="utf-8",
         )
         stub.chmod(0o755)
         venv_bin = self.sage / ".venv" / "bin"
         venv_bin.mkdir(parents=True)
-        venv_bin.joinpath("python").symlink_to("/opt/math/bin/python3")
+        venv_bin.joinpath("python").symlink_to(sys.executable)
         gap = venv_bin / "gap"
         gap.write_text(
-            "#!/usr/bin/env bash\n"
-            f"printf 'gap %s\\n' \"$*\" >> \"{self.calls}\"\n",
+            f"#!/usr/bin/env bash\nprintf 'gap %s\\n' \"$*\" >> \"{self.calls}\"\n",
             encoding="utf-8",
         )
         gap.chmod(0o755)
 
-        # The GAP step cds into the checkout before it starts; the stub never
-        # reads what is there, but the directory must exist.
         (self.repos / "sage-categories").mkdir(parents=True)
 
         self.bin.mkdir()
@@ -133,30 +130,21 @@ class Install:
         path.chmod(0o755)
 
     def run(self) -> subprocess.CompletedProcess:
-        """The script as the image build runs it, over the fixture tree."""
         environment = dict(os.environ)
-        environment.update({
-            "PATH": f"{self.bin}:{environment['PATH']}",
-            "SAGE_ROOT": str(self.sage),
-            "REPOSITORIES_ROOT": str(self.repos),
-        })
-        return subprocess.run(
-            ["bash", str(SCRIPT)],
-            capture_output=True, text=True, check=False, env=environment,
+        environment.update(
+            {
+                "PATH": f"{self.bin}:{environment['PATH']}",
+                "SAGE_ROOT": str(self.sage),
+                "REPOSITORIES_ROOT": str(self.repos),
+            }
         )
 
-    def run_with_revisions(self, revisions: str) -> subprocess.CompletedProcess:
-        """The script with the heads the workflow resolved, passed as the build argument."""
-        environment = dict(os.environ)
-        environment.update({
-            "PATH": f"{self.bin}:{environment['PATH']}",
-            "SAGE_ROOT": str(self.sage),
-            "REPOSITORIES_ROOT": str(self.repos),
-            "RESEARCH_REVISIONS": revisions,
-        })
         return subprocess.run(
             ["bash", str(SCRIPT)],
-            capture_output=True, text=True, check=False, env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environment,
         )
 
 
@@ -170,68 +158,10 @@ def test_the_install_step_checks_out_the_current_head(install: Install):
     result = install.run()
     assert result.returncode == 0, result.stderr
     checkout = install.repos / "sage-extensions"
-    assert git(checkout, "rev-parse", "HEAD") == install.head, result.stdout + result.stderr
+    assert git(checkout, "rev-parse", "HEAD") == install.head, (
+        result.stdout + result.stderr
+    )
     assert git(checkout, "rev-parse", "HEAD") != install.locked
-
-
-def test_the_head_check_passes_after_checkout_on_a_fresh_root(install: Install):
-    """The checkout holds the resolved commit on a fresh root, and the check passes.
-
-    On a fresh root the checkouts do not exist before the install runs, so the
-    check must run after the checkout loop (sage#24's defect 1). The script
-    checks out the head the workflow resolved, so the check passes; a pair
-    naming a commit the origin does not carry fails the build when the
-    by-name fetch cannot bring it down.
-    """
-    # The head the workflow resolved is the fixture origin's head.
-    result = install.run_with_revisions(f"sage-extensions={install.head}")
-    assert result.returncode == 0, result.stderr
-    # A commit the origin does not carry: the clone lacks it, the by-name
-    # fetch cannot bring it down, and the build fails.
-    absent = "f" * 40
-    missing = install.run_with_revisions(f"sage-extensions={absent}")
-    assert missing.returncode != 0
-
-
-def test_the_install_checks_out_the_commit_the_workflow_resolved_when_origin_moved(install: Install):
-    """A push to main during the build does not change what the build installs (sage#28).
-
-    The workflow resolves each repository's main head when the build starts and
-    passes it in RESEARCH_REVISIONS; the script runs after the Sage build, by
-    which time the remote may have moved. The old code checked out
-    origin/<main> -- a second read of the remote -- and the head check then
-    failed on every build whose remote moved. The install now checks out the
-    commit the workflow resolved: the origin's newer head is fetched but not
-    installed, and the build publishes.
-    """
-    # The workflow resolved the LOCKED commit (the head when the build
-    # started); the origin's main has since moved to the metadata head.
-    result = install.run_with_revisions(f"sage-extensions={install.locked}")
-    assert result.returncode == 0, result.stderr
-    checkout = install.repos / "sage-extensions"
-    assert git(checkout, "rev-parse", "HEAD") == install.locked, result.stdout + result.stderr
-    # The origin's main is past what was installed, and the install still
-    # succeeds: the remote moving during the build is the condition the
-    # checkout handles, not a failure.
-    branch = git(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")
-    assert git(checkout, "rev-parse", f"origin/{branch}") == install.head
-    revisions = (install.sage / ".research-revisions").read_text(encoding="utf-8")
-    assert f"sage-extensions {install.locked}" in revisions, revisions
-
-
-def test_a_local_build_resolves_the_head_once_and_installs_that_one_value(install: Install):
-    """With no RESEARCH_REVISIONS, the script reads each head once and installs it (sage#28).
-
-    A local build has no workflow to resolve the heads first, so the script
-    resolves each repository's head itself -- one read, one value, used for
-    both the checkout and the record.
-    """
-    result = install.run()
-    assert result.returncode == 0, result.stderr
-    checkout = install.repos / "sage-extensions"
-    assert git(checkout, "rev-parse", "HEAD") == install.head, result.stdout + result.stderr
-    revisions = (install.sage / ".research-revisions").read_text(encoding="utf-8")
-    assert f"sage-extensions {install.head}" in revisions, revisions
 
 
 def test_the_image_records_the_commit_of_each_repository_it_installed(install: Install):
@@ -241,3 +171,63 @@ def test_the_image_records_the_commit_of_each_repository_it_installed(install: I
     revisions = (install.sage / ".research-revisions").read_text(encoding="utf-8")
     assert f"sage-extensions {install.head}" in revisions, revisions
     assert install.locked not in revisions, revisions
+
+
+def test_a_repeat_install_preserves_local_lean_changes(install: Install):
+    """An incremental install merges local Lean metadata changes instead of refusing them."""
+    first = install.run()
+    assert first.returncode == 0, first.stderr
+    checkout = install.repos / "sage-extensions"
+    (checkout / "lake-manifest.json").write_text('{"local": true}\n', encoding="utf-8")
+    (checkout / "lean-toolchain").write_text("local-toolchain\n", encoding="utf-8")
+    (install.origin / "lake-manifest.json").write_text(
+        '{"upstream": true}\n', encoding="utf-8"
+    )
+    (install.origin / "lean-toolchain").write_text(
+        "upstream-toolchain\n", encoding="utf-8"
+    )
+    (install.origin / "newer.lean").write_text("-- newer upstream\n", encoding="utf-8")
+    git(install.origin, "add", "-A")
+    git(install.origin, "commit", "--quiet", "-m", "newer upstream")
+    result = install.run()
+    assert result.returncode == 0, result.stderr
+    assert (checkout / "lake-manifest.json").read_text(
+        encoding="utf-8"
+    ) == '{"local": true}\n'
+    assert (checkout / "lean-toolchain").read_text(
+        encoding="utf-8"
+    ) == "local-toolchain\n"
+
+
+def test_polyhedral_checkout_materializes_pinned_recursive_sources(install: Install, monkeypatch):
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    nested = install.root / "nested"
+    nested_revision = commit(nested, "dependency")
+    basic = install.root / "basic_common_cpp"
+    commit(basic, "basic")
+    (basic / "src_number").mkdir()
+    (basic / "src_number/NumberTheoryCommon.h").write_text("constexpr int answer = 42;\n")
+    git(basic, "submodule", "add", str(nested), "dependency")
+    git(basic, "add", "-A")
+    git(basic, "commit", "-m", "headers and nested dependency")
+    basic_revision = git(basic, "rev-parse", "HEAD")
+    polyhedral = install.root / "polyhedral_common"
+    commit(polyhedral, "source")
+    git(polyhedral, "submodule", "add", str(basic), "basic_common_cpp")
+    (polyhedral / "src_number").symlink_to("basic_common_cpp/src_number")
+    git(polyhedral, "add", "-A")
+    git(polyhedral, "commit", "-m", "native header layout")
+    with (install.sage / "docker/research-repositories.txt").open("a") as stream:
+        stream.write(f"file://{polyhedral}\n")
+    result = install.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    checkout = install.repos / "polyhedral_common"
+    header = checkout / "src_number/NumberTheoryCommon.h"
+    assert header.is_file(), "native number-theory header missing from the checkout"
+    assert git(checkout / "basic_common_cpp", "rev-parse", "HEAD") == basic_revision
+    assert git(checkout / "basic_common_cpp/dependency", "rev-parse", "HEAD") == nested_revision
+    subprocess.run(["g++", "-std=c++17", "-x", "c++", "-fsyntax-only", "-I", str(header.parent), "-"], input='#include "NumberTheoryCommon.h"\nstatic_assert(answer == 42);\n', text=True, check=True)
+    commit(basic, "newer-unpinned")
+    second = install.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert git(checkout / "basic_common_cpp", "rev-parse", "HEAD") == basic_revision

@@ -1,23 +1,10 @@
 #!/bin/sh
-# Apply open PRs labeled "p: CI Fix" from sagemath/sage as patches.
-# (policy set by vote in 2024-03,
-#  https://groups.google.com/g/sage-devel/c/OKwwUGyKveo/m/vpyCXYBqAAAJ)
-#
-# This script is invoked by various workflows in .github/workflows
-#
-# The repository variable SAGE_CI_FIXES_FROM_REPOS can be set
-# to customize this for CI runs in forks:
-#
-# - If set to a whitespace-separated list of repositories, use them instead of sagemath/sage.
-# - If set to "none", do not apply any PRs.
-#
-# https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository
 export GIT_AUTHOR_NAME="ci-sage workflow"
 export GIT_AUTHOR_EMAIL="ci-sage@example.com"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
 export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 mkdir -p upstream
-for REPO in ${SAGE_CI_FIXES_FROM_REPOSITORIES:-sagemath/sage}; do
+for REPO in ${SAGE_CI_FIXES_FROM_REPOSITORIES:-none}; do
     case $REPO in
         none)
             echo "Nothing to do for 'none' in SAGE_CI_FIXES_FROM_REPOSITORIES"
@@ -27,7 +14,7 @@ for REPO in ${SAGE_CI_FIXES_FROM_REPOSITORIES:-sagemath/sage}; do
             GH="gh -R $REPO"
             REPO_FILE="upstream/ci-fixes-${REPO%%/*}-${REPO##*/}"
             PRs="$($GH pr list --label "p: CI Fix" --json number --jq '.[].number' | tee $REPO_FILE)"
-            date -u +"%Y-%m-%dT%H:%M:%SZ" > $REPO_FILE.date  # Record the date, for future reference
+            date -u +"%Y-%m-%dT%H:%M:%SZ" > $REPO_FILE.date
             if [ -z "$PRs" ]; then
                 echo "Nothing to do: Found no open PRs with 'p: CI Fix' label in $REPO."
             else
@@ -35,15 +22,6 @@ for REPO in ${SAGE_CI_FIXES_FROM_REPOSITORIES:-sagemath/sage}; do
                 git tag -f test_base
                 git commit -q -m "Uncommitted changes" --no-allow-empty -a
                 for a in $PRs; do
-                    # We used to pull the branch and merge it (after unshallowing), but when run on PRs that are
-                    # based on older releases, it has the side effect of updating to this release,
-                    # which may be confusing.
-                    #
-                    # Here, we obtain the "git am"-able patch of the PR branch.
-                    # This also makes it unnecessary to unshallow the repository.
-                    #
-                    # Considered alternative: Use https://github.com/$REPO/pull/$a.diff,
-                    # which squashes everything into one diff without commit metadata.
                     PULL_URL="https://github.com/$REPO/pull/$a"
                     PULL_SHORT="$REPO#$a"
                     PULL_FILE="$REPO_FILE-$a"
@@ -61,7 +39,7 @@ for REPO in ${SAGE_CI_FIXES_FROM_REPOSITORIES:-sagemath/sage}; do
                         echo "Failed to download $PULL_URL.patch after 3 attempts, skipping"
                         continue
                     fi
-                    date -u +"%Y-%m-%dT%H:%M:%SZ" > $PULL_FILE.date  # Record the date, for future reference
+                    date -u +"%Y-%m-%dT%H:%M:%SZ" > $PULL_FILE.date
                     LAST_SHA=$(sed -n -E '/^From [0-9a-f]{40}/s/^From ([0-9a-f]{40}).*/\1/p' $PULL_FILE.patch | tail -n 1)
                     COMMITS_URL="https://github.com/$REPO/commits/$LAST_SHA"
                     echo "::group::Applying PR $PULL_URL @ $COMMITS_URL as a patch"

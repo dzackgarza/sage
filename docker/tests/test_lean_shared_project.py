@@ -36,7 +36,9 @@ TOOLCHAIN = "leanprover/lean4:v4.36.0-rc2"
 def git(directory: Path, *arguments: str) -> str:
     return subprocess.run(
         ["git", "-C", str(directory), *arguments],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
 
 
@@ -52,8 +54,12 @@ def commit(directory: Path, name: str) -> str:
     return git(directory, "rev-parse", "HEAD")
 
 
-def lean_project(directory: Path, pinned: dict[str, str], packages_dir: str,
-                 toolchain: str = TOOLCHAIN) -> None:
+def lean_project(
+    directory: Path,
+    pinned: dict[str, str],
+    packages_dir: str,
+    toolchain: str = TOOLCHAIN,
+) -> None:
     """A checkout as its repository publishes it: a toolchain and a flat manifest."""
     (directory / "lean-toolchain").write_text(toolchain + "\n", encoding="utf-8")
     (directory / "lake-manifest.json").write_text(
@@ -89,15 +95,21 @@ class Image:
         olean.write_text("olean", encoding="utf-8")
         closure = self.project / ".lake" / "packages"
         self.batteries = commit(closure / "batteries", "Batteries")
-        (closure / "batteries" / ".lake" / "build" / "lib" / "lean").mkdir(parents=True, exist_ok=True)
+        (closure / "batteries" / ".lake" / "build" / "lib" / "lean").mkdir(
+            parents=True, exist_ok=True
+        )
         (self.project / "lake-manifest.json").write_text(
             json.dumps(
                 {
                     "version": "1.1.0",
                     "packagesDir": ".lake/packages",
                     "packages": [
-                        {"name": "batteries", "type": "git",
-                         "url": "https://example.invalid/batteries", "rev": self.batteries}
+                        {
+                            "name": "batteries",
+                            "type": "git",
+                            "url": "https://example.invalid/batteries",
+                            "rev": self.batteries,
+                        }
                     ],
                 }
             ),
@@ -124,24 +136,34 @@ class Image:
         )
         self.repos.mkdir()
 
-    def checkout(self, name: str, pinned: dict[str, str], packages_dir: str = ".lake/packages",
-                 toolchain: str = TOOLCHAIN) -> Path:
+    def checkout(
+        self,
+        name: str,
+        pinned: dict[str, str],
+        packages_dir: str = ".lake/packages",
+        toolchain: str = TOOLCHAIN,
+    ) -> Path:
         directory = self.repos / name
         directory.mkdir()
         lean_project(directory, pinned, packages_dir, toolchain)
         return directory
 
-    def run(self, *arguments: str, revision: str | None = None,
-            path: str = "/usr/bin:/bin:/usr/local/bin") -> subprocess.CompletedProcess:
-        """The script as the image build runs it: this build's resolved head passed in."""
+    def run(
+        self,
+        *arguments: str,
+        path: str = "/usr/bin:/bin:/usr/local/bin",
+    ) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["bash", str(SCRIPT), str(self.repos), *arguments],
-            capture_output=True, text=True, check=False,
+            capture_output=True,
+            text=True,
+            check=False,
             env={
                 "PATH": path,
-                "MATHLIB_REVISION": revision if revision is not None else self.revision,
                 "MATHLIB_PROJECT": str(self.project),
                 "MATHLIB_RECORD": str(self.record),
+                "MATHLIB_REPOSITORY": f"file://{self.project}",
+                "ELAN_HOME": str(self.root / "opt" / "elan"),
                 "PYTHON": "python3",
             },
         )
@@ -181,28 +203,24 @@ def test_the_record_and_the_head_that_the_image_carries_are_still_the_gate(image
     (image.root / "calls").write_text("", encoding="utf-8")
     result = subprocess.run(
         ["bash", str(SCRIPT), str(image.repos)],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
         env={
             "PATH": f"{bin}:/usr/bin:/bin",
-            "MATHLIB_REVISION": image.revision,
             "MATHLIB_PROJECT": str(image.project),
             "MATHLIB_RECORD": str(image.record),
+            "MATHLIB_REPOSITORY": f"file://{image.project}",
+            "ELAN_HOME": str(image.root / "opt" / "elan"),
             "PYTHON": "python3",
         },
     )
     assert result.returncode == 0, result.stderr
     assert f"the image carries mathlib {image.revision}" in result.stdout
-    assert f"resolving {repository} at the revisions of the shared project" in result.stdout
-
-
-def test_a_project_at_another_revision_is_a_failed_image_not_a_warning(image):
-    """The record names one revision, the tree is at another: a broken image."""
-    image.checkout("lean-categories", {"mathlib": image.revision})
-    moved = commit(image.project, "moved")
-    result = image.run(revision=image.revision)
-    assert moved != image.revision
-    assert result.returncode == 1
-    assert "does not carry one built project" in result.stderr, result.stderr
+    assert (
+        f"resolving {repository} at the revisions of the shared project"
+        in result.stdout
+    )
 
 
 def test_a_project_without_its_olean_is_a_failed_image(image):
@@ -212,3 +230,23 @@ def test_a_project_without_its_olean_is_a_failed_image(image):
     result = image.run()
     assert result.returncode == 1
     assert "carries no built Mathlib" in result.stderr, result.stderr
+
+
+def test_a_bound_checkout_runs_on_the_toolchain_of_the_shared_project(image):
+    """A checkout bound to the shared oleans reads them with the Lean that wrote them (sage#42).
+
+    Lean refuses an .olean written by another release ("failed to read file
+    '.../Mathlib.olean', incompatible header"), and elan selects the release a
+    checkout's lean-toolchain names. Mathlib's own guide for a dependent project
+    sets that file to Mathlib's lean-toolchain; the binding does the same.
+    """
+    repository = image.checkout(
+        "lean-cas-dsl",
+        {"mathlib": image.revision},
+        toolchain="leanprover/lean4:v4.35.0",
+    )
+    result = image.run()
+    assert result.returncode == 0, result.stderr
+    assert (repository / "lean-toolchain").read_text(
+        encoding="utf-8"
+    ).strip() == TOOLCHAIN

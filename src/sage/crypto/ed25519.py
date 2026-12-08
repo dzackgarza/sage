@@ -1,6 +1,7 @@
-# sage.doctest: needs sage.rings.finite_rings
 r"""
 Ed25519 signatures
+
+.. sage.doctest: needs sage.rings.finite_rings
 
 This module provides the protocol layer for Ed25519 as specified by RFC 8032.
 The underlying curve group is the native twisted Edwards group provided by
@@ -54,14 +55,17 @@ REFERENCES:
 AUTHORS:
 
 - SageMath developers (2026): initial Ed25519 protocol support
+
+COPYRIGHT:
+
+- 2026 SageMath developers
+
+LICENSE:
+
+Distributed under the terms of the GNU General Public License (GPL)
+https://www.gnu.org/licenses/
 """
 
-# ****************************************************************************
-#       Copyright (C) 2026 SageMath developers
-#
-#  Distributed under the terms of the GNU General Public License (GPL)
-#                  https://www.gnu.org/licenses/
-# ****************************************************************************
 
 import hashlib
 
@@ -73,7 +77,6 @@ from sage.schemes.elliptic_curves.ell_edwards import (
 )
 
 
-# RFC 8032 section 5.1 fixes all of these values for Ed25519.
 ED25519_FIELD_SIZE = 2**255 - 19
 ED25519_SUBGROUP_ORDER = 2**252 + 27742317777372353535851937790883648493
 ED25519_COFACTOR = 8
@@ -461,11 +464,6 @@ def ed25519ph_verify(public_key, message, signature, context=b""):
     return _verify(public_key, message, signature, domain, prehash=True)
 
 
-# The digital-signature framework of gh-42856 (sage.crypto.public_key.
-# digital_signature.DigitalSignatureBase) is still under review.  Import it
-# opportunistically so that this class already provides the framework's four
-# operations (secret_key, public_key, sign, verify) and automatically becomes
-# a DigitalSignatureBase subclass once that framework is merged.
 try:
     from sage.crypto.public_key.digital_signature.digital_signature_base import (
         DigitalSignatureBase,
@@ -475,15 +473,15 @@ except ImportError:
 
 
 class Ed25519SignatureScheme(DigitalSignatureBase):
-    r"""Ed25519, Ed25519ctx and Ed25519ph as a digital-signature scheme object.
+    r"""
+    Ed25519, Ed25519ctx and Ed25519ph as a digital-signature scheme object.
 
-    This is the object-oriented counterpart of the module-level functions:
-    one instance bundles the RFC 8032 variant and (for ctx/ph) the context
-    string, which removes the risk of signing and verifying with mismatched
-    domain parameters.  When the digital-signature framework of :issue:`42856`
-    is available, this class is a
-    :class:`~sage.crypto.public_key.digital_signature.digital_signature_base.DigitalSignatureBase`
-    subclass and can be used uniformly with the other schemes of that
+    This is the object-oriented counterpart of the module-level
+    functions: one instance bundles the RFC 8032 variant and (for
+    ctx/ph) the context string, which removes the risk of signing and
+    verifying with mismatched domain parameters.  When the
+    digital-signature framework of :issue:`42856` is available, this
+    class can be used uniformly with the other schemes of that
     framework.
 
     INPUT:

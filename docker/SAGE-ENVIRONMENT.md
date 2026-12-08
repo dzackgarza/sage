@@ -4,7 +4,10 @@
 Sage in: this tree built with CPython 3.14, GAP, Julia with Oscar/Hecke,
 Macaulay2, Singular, Normaliz, polymake, CoxIter, Lean/elan, and the document
 toolchain the project sites build with: quarto, a full TeX Live, pdf2svg,
-poppler-utils and node.  It is one image, built by `.github/workflows/research-environment-image.yml` from
+poppler-utils and node.  JupyterLab runs in it with the `sagemath`,
+`julia` (IJulia, on the image's Oscar depot) and `python3` kernels, whose
+specs are under `/sage/.venv/share/jupyter/kernels`; the build check executes
+a cell in the Sage and Julia kernels.  It is one image, built by `.github/workflows/research-environment-image.yml` from
 `docker/research-environment.Dockerfile`, published for linux/amd64 only.
 
 The fork's default branch is `develop`; there is no `main`.  The image is
@@ -13,8 +16,10 @@ names the commit it was built from.
 
 ## What the image is pinned to
 
+`info` prints the index, the manifest, the config and the revision of the cache:
+
 ```sh
-docker/sage-image.py info        # index, manifest, config, revision of the cache
+docker/sage-image.py info
 ```
 
 `info` and `fetch` print the digests a consumer can pin: the OCI index, the
@@ -50,18 +55,25 @@ A container image is a filesystem and a process.  `docker/sage-image.py`
 fetches the image from the registry without a daemon, verifies the digest of
 every layer, unpacks it into a cache directory, and runs commands in that tree
 with [bubblewrap](https://github.com/containers/bubblewrap)'s unprivileged user
-namespaces — no root, no chroot, no ptrace, no container runtime:
+namespaces — no root, no chroot, no ptrace, no container runtime.
+
+`fetch` runs once per image: the current develop, then the same image pinned:
 
 ```sh
-# once per image: the current develop, then the same image pinned
 docker/sage-image.py fetch
 docker/sage-image.py fetch --digest sha256:<the manifest it printed>
+```
 
-# the same interpreter, Sage build and libraries the image ships
+`run` uses the same interpreter, Sage build and libraries that the image ships:
+
+```sh
 docker/sage-image.py run -- sage -c 'print(ZZ(2)**10)'
 docker/sage-image.py run -- /sage/.venv/bin/python -m pytest tests/
+```
 
-# the image's own environment check, which its build runs too
+`check` runs the environment check of the image, which its build runs too:
+
+```sh
 docker/sage-image.py check
 ```
 
@@ -89,6 +101,11 @@ Requirements, both checked before anything runs:
   script and the image workflow never change a sysctl or an AppArmor profile;
   such a host is reported as unsupported, and the image runs there through
   Docker or as a CI job container instead.
+
+`fetch` unpacks layers the image is published with, and those are zstd-compressed
+(the build passes `compression=zstd`): it needs the `zstd` binary
+(`apt install zstd`) unless the host's Python is 3.14 or later, whose
+`compression.zstd` reads them. `run` and `check` need neither.
 
 `run` stops with the missing piece named.  The cache lives in
 `$XDG_CACHE_HOME/sage-image` and is reused only when its recorded manifest
@@ -137,13 +154,55 @@ resolved depot, the one shared Lean project and the research checkouts, and the
 document toolchain the two site builds outside this repository install for
 themselves at every run — quarto, `texlive-full`, pdf2svg, poppler-utils and node
 (`#22`). That last component is the largest addition the image has taken, about
-5 GiB, and a site build now installs nothing.
+5 GiB, and a site build now installs nothing. `luahyperbolic.sty` is the one
+package outside `texlive-full`: it comes from a named mirror's copy of the CTAN
+archive, checked against its SHA-256, because `mirrors.ctan.org` redirects each
+request to a mirror of its own choosing and one of them serves an incomplete
+certificate chain (`#38`).
 
 The research checkouts are at the head of each repository's main branch, not
 at the commit `uv.lock` holds (`#24`): every build resolves them at build
 time. The image records the commit of each repository it installed in
 `/sage/.research-revisions` — one `<name> <commit>` per line — so a consumer
 can read, in the image, the revision it is running.
+
+`docker/research-repositories.txt` names, one GitHub URL per line, each
+repository the image checks out under `/repos`. Each repository of
+`github.com/dzackgarza` that `uv.lock` sources is in that list, so the image
+takes it at the head of its main branch and installs its packages editable from
+the checkout; the image check fails on a source of that owner that the list does
+not name. A git source of another owner is a dependency rather than a checkout:
+it is installed from its URL, no build records a head for it, and the image
+check holds it to the commit the lock pins (`#37`).
+
+The `consumer-mathematics` job of the image workflow holds the image's checkouts
+of `sage-indefinite-port` and `sage-extensions` to the heads in
+`/sage/.research-revisions`. It then reads the checkout that each import comes
+from: the job installs its own `sage-extensions` checkout editable, so that
+package has two trees, the image's copy and the job's, and neither stands in for
+the other. An editable install's `direct_url.json` has no `vcs_info`, so its
+`commit_id` reads `None`; the job prints it beside the checkout revision. The
+generator computation then runs with `PYTHONPATH` set to the image's checkouts:
+in run 42379122786 the job's editable install shadowed the image's provider.
+`git rev-parse` there states `safe.directory` for the path it reads, because the
+runner creates the workspace `.git` with another owner.
+
+A research checkout's suite runs with the test tooling that repository declares,
+and the image is where that declaration is read. Each repository of
+`docker/research-repositories.txt` states its own in its `pyproject.toml` —
+sage-extensions' `[dependency-groups] dev` is where its pytest plugins are — and
+`docker/research-test-dependencies.py` derives the set from those declarations,
+writing it into `pyproject.toml`'s `[dependency-groups] research-environment-tests`.
+`uv.lock` then pins it like any other package of the environment and
+`research-environment-venv` syncs it, `--frozen`. A repository's `test` group or
+`test` extra is taken where it declares one, and its `dev` group otherwise, so a
+linter a project keeps apart from its suite stays out of the image. The lock is
+the environment: a checkout that declares a plugin the lock does not carry yet is
+a `note:` in the image check and a relock to repair
+(`docker/research-test-dependencies.py --write`, then `uv lock`), not a reason to
+stop publishing — while a plugin the group carries and pytest does not register
+is a build failure, because that is `just test` exiting 4 on an unrecognized
+argument before collection (`#37`).
 
 A published tag with
 fewer components is not a smaller environment, it is a different one, and consumers
@@ -154,11 +213,11 @@ reason `#9` was first answered with a reduced tag and then corrected: importing
 
 A consumer job's pull is therefore the whole image, and `#9` is about making that
 pull cheap without removing anything: layer compression (zstd, which decompresses
-several times faster than gzip), a layer layout in which a source push changes only
-small layers (which is what `docker/research-environment-incremental.Dockerfile`
-does), and the runner's pull concurrency. Each is measured on the research README
-example job's "Initialize containers" time, against a `:develop` of identical
-content; the numbers belong in `results/`, not here.
+several times faster than gzip), stage-local source copies, and the runner's pull
+concurrency. Each Dockerfile copies only each stage's inputs before that stage, so a
+provisioning change does not invalidate earlier work. The complete Sage checkout is
+copied after the heavyweight stages. The other measurements belong in `results/`,
+not here.
 
 ## Provisioning an image that is already unpacked
 
@@ -169,30 +228,39 @@ being rebuilt, by running the repair the image build runs:
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --bind docker/provision-lean-packages.sh:/opt/provision-lean-packages.sh \
   --env ELAN_HOME=/opt/elan \
+  --env MATHLIB_PROJECT=/opt/mathlib \
+  --env MATHLIB_RECORD=/opt/lean-image.json \
+  --env MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
+
+  --env PYTHON=python3 \
   -- /bin/bash /opt/provision-lean-packages.sh /repos
 ```
 
-`ELAN_HOME` is the only environment it needs beyond the runner's `PATH`, and it
-speaks for itself in the working directory: it walks `/repos` itself. It moves the
-shared Lean project to the head of mathlib4 master — as a build does — or keeps the
-revision `MATHLIB_REVISION` names, rebuilds its closure only if it moved, links each
-checkout's Mathlib pins to it, and stops unless Mathlib builds. No second toolchain
-is added, no Mathlib revision is cloned twice, and no consumer checkout is edited.
+The script resolves the head of mathlib4 master directly and moves the shared Lean
+project to that revision. It rebuilds the closure only if it moved, links each
+checkout's Mathlib pins to it, and stops unless Mathlib builds. No Mathlib revision
+is cloned twice. In each checkout it writes `lake-manifest.json` and
+`lean-toolchain`, and the links of its packages directory.
+
+`docker/provision-lean-packages.sh REPOSITORIES_ROOT [--dry-run]` requires
+`MATHLIB_PROJECT`, `MATHLIB_RECORD`, `MATHLIB_REPOSITORY`, `PYTHON`, and `ELAN_HOME`.
+The image build supplies every one of them. The script resolves the current head
+itself and prepends `/opt/elan/bin` to `PATH`. When the head moved, it removes the whole `.lake` of the
+project, because a Lean release refuses the oleans of another release, and builds
+the new closure one time. It builds each git package of the manifest by name, also
+a package that `Mathlib` does not import (`Cli`), so that each package has a build
+directory, which the check asserts.
 
 **One shared Lean project, always on the latest Mathlib** (sage#13). The image carries
 exactly one Lean project — `mathlib4` at the head of `leanprover-community/mathlib4`
 master — on the toolchain that revision pins, with its whole dependency closure
 built inside it and Mathlib's oleans taken from the official cache.
 
-Every build moves to that head, incremental builds included. The workflow reads the
-head when the build starts and passes it into the build
-(`MATHLIB_REVISION`), which makes it a build
-input: when the head has not moved, the steps that provision the project are a cache
-hit and the layer holding it is reused; when it has moved, they run and rebuild its
-closure. `docker/provision-lean-packages.sh` also compares the head with the record
-the image already carries, so a build that passes this way still writes nothing when
-the two agree. Provisioning installs the toolchain that revision pins as elan's
-default, and records the revision and the toolchain in `/opt/lean-image.json`:
+The selector and provisioning resolve the current head directly. A moved head selects
+a full build so the old closure cannot remain underneath the new one. When the head
+has not moved, provisioning reuses the built project. Provisioning installs the
+toolchain that revision pins as elan's default, and records the revision and the
+toolchain in `/opt/lean-image.json`:
 
 ```json
 {
@@ -217,7 +285,14 @@ dependencies"). Provisioning therefore sets each checkout's manifest entries for
 mathlib and every package of the shared project's manifest to the shared
 project's revisions, and links its packages directory to the project's built
 copies: the project itself for `mathlib`,
-`/opt/mathlib/.lake/packages/<name>` for Mathlib's closure. A package the
+`/opt/mathlib/.lake/packages/<name>` for Mathlib's closure. It also writes the
+`lean-toolchain` of the shared project into the checkout, as Mathlib's guide for a
+dependent project does ("Using mathlib4 as a dependency": `curl
+https://raw.githubusercontent.com/leanprover-community/mathlib4/master/lean-toolchain
+-o lean-toolchain`). elan runs the release that the `lean-toolchain` of the
+checkout names, and a Lean release refuses an `.olean` that another release wrote:
+"failed to read file '/opt/mathlib/.lake/build/lib/lean/Mathlib.olean',
+incompatible header" (sage#42). A package the
 checkout needs that the shared project does not carry keeps the revision the
 checkout pinned, and Lake clones it when the checkout is next built.
 
@@ -239,15 +314,17 @@ python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
 ```
 
 An unpacked image reaches the same state by running the same script; `--dry-run`
-prints what it would do without touching anything. Pass the revision the image
-already carries to keep it where it is — without it the script moves the image to the
-head of master, as a build does:
+resolves the current head and reports whether the shared project would move:
 
 ```sh
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --bind docker/provision-lean-packages.sh:/opt/provision-lean-packages.sh \
   --env ELAN_HOME=/opt/elan \
-  --env MATHLIB_REVISION="$(cat ~/sage-image/rootfs/opt/lean-image.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')" \
+  --env MATHLIB_PROJECT=/opt/mathlib \
+  --env MATHLIB_RECORD=/opt/lean-image.json \
+  --env MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
+
+  --env PYTHON=python3 \
   -- /bin/bash /opt/provision-lean-packages.sh /repos --dry-run
 ```
 
@@ -301,11 +378,13 @@ their own; two projects running builds into one tree race on the same
 `.lake/build`, the shared Lean project and site-packages, and produce duplicate
 builds.
 
-Readback, without writing:
+Readback, without writing: `bliss-repair.json` gives the base revision and the
+digests of the patch and the module, and `lean-image.json` gives the Mathlib
+revision and the toolchain that the image carries.
 
 ```sh
-cat ~/sage-image/rootfs/opt/bliss-repair.json          # base revision, patch and module digests
-cat ~/sage-image/rootfs/opt/lean-image.json            # the Mathlib revision and toolchain the image carries
+cat ~/sage-image/rootfs/opt/bliss-repair.json
+cat ~/sage-image/rootfs/opt/lean-image.json
 ```
 
 What can be observed of the host: one RAM figure and no swap (`free`), one set
@@ -372,3 +451,65 @@ fix and its check layer completed in 90 s. The pair is the control and the
 result for that branch.
 
 ## Checking a change to the image
+
+## Run timings and consumer test reports
+
+A timing question about an image build or a consumer run is answered from two records, and
+neither is written by this repository: the runner keeps the first, and the workflow uploads
+the second.
+
+**Step wall times** are the runner's own, per job and per step, from the jobs API. Nothing in
+the workflow measures them:
+
+```sh
+gh api repos/dzackgarza/sage/actions/runs/<run>/jobs \
+  --jq '.jobs[]|{name, steps: [.steps[]|{name, started_at, completed_at, conclusion}]}'
+```
+
+Each step carries `started_at`, `completed_at` and `conclusion`; a skipped step has null
+timestamps and a skipped job has no entry in the run. The record lives as long as the run
+does, and reading it needs no more than `actions: read`.
+
+**Consumer test reports** are artifacts of `.github/workflows/research-environment-image.yml`,
+named `consumer-report-<job>` for each of its consumer jobs — `consumer-mathematics`,
+`consumer-certify`, `consumer-records`, `consumer-contracts`, `consumer-chamber` — uploaded
+with `if: always()`, so a failing job's record survives it, and kept 90 days
+(`retention-days: 90`).
+
+Each holds the `tests/.report/` of both checkouts a job may run pytest in: the image's
+`/repos/sage-extensions` and the job's own checkout of `sage-extensions`.
+
+| file | what it answers |
+|---|---|
+| `run.jsonl` | pytest's report log: one event per test, with its start time and its duration |
+| `junit.xml` | the JUnit file: per-test `time`, and the suite's totals |
+| `pytest.log` | the run's log at DEBUG, when the consumer's own options wrote it |
+
+The two invocations that pass `-o addopts=` — the isotropic-line-orbit suite and
+lattice-database's owner contracts — name `--junit-xml` and `--report-log` themselves, because
+`-o addopts=` is what switches off the consumer's options that write them; the
+isotropic-line-orbit run writes `junit-isotropic-line-orbits.xml` and
+`run-isotropic-line-orbits.jsonl`, so the record of the `just test` step beside it is not
+overwritten. A job that ran no pytest has an empty folder and uploads no artifact, which the
+job's log states as a warning. This downloads the report folder of one job:
+
+```sh
+gh run download <run> -n consumer-report-consumer-contracts
+```
+
+## Why the image workflow steps are as they are
+
+`.github/workflows/research-environment-image.yml` keeps no comments. The reasons
+for its steps are here, keyed by step name.
+
+| Step | Reason |
+| --- | --- |
+| Check out the complete Sage build context | `/sage` is the working checkout of the fork in the image: full history, contents fetched on demand (`fetch-depth: 0`, `filter: blob:none`). `.git` goes into the image, so `persist-credentials: false` keeps the token out of its config. |
+| Build and publish the selected Sage image | The output is zstd with OCI media types, because the schema 2 of Docker has no zstd layer type. `force-compression` recompresses the layers that the registry cache serves, so a build whose steps are cache hits republishes them as zstd and does not reuse their gzip blobs. The runner daemon (Docker 28, legacy overlay2 store) accepts each `application/vnd.oci.image.*` layer type and decompresses zstd by magic number (`archive.DecompressStream`). One 11.4 GiB layer dominates the pull, and zstd transfers less and decompresses faster than gzip. |
+| Run sage-extensions' own `just test` on the checkout the image installed | The recipe reads the QC plugins and `sage.just` from `~/ai-review-ci`; the job links its checkout of that repository there. |
+| Construct T_Co and compute its O(T_Co) generators | See the `consumer-mathematics` paragraph above. T_Co = ⟨2⟩ ⊕ U(2) ⊕ E8(2): rank 11, determinant −2048, signature (2, 9). |
+| Run sage-extensions' isotropic-line-orbit suite, and Run lattice-database's owner contracts | `-o addopts=` drops the consumer's own `--junit-xml` and `--report-log` (sage#40), so the step names them again, in the report folder that the job uploads, under names that the `just test` step does not use. |
+| Certify lattice-database card 6JRR | `--root` is necessary: the CLI root defaults to the working directory, which is the sage-extensions checkout of the job, and there `corpus.load` does not find `families.yaml` (run 42362483952: `FileNotFoundError`, exit 1). The corpus is the lattice-database checkout. |
+| Reproduce the stage-1 research records, and Reproduce the stage-1 known-family records | `coble_I18_vinberg-chamber` is the stage-2 record: Vinberg's algorithm on I_{1,8} with candidates k_0 ≥ 1, nine walls, and its printed Gram matrix is the comparison target. The step compares the whole body after the provenance block. Two forms of elapsed time are removed before the comparison and printed as diagnostics: a trailing `(152 s)`, and prose such as `materialised in 29.8s` or `built in 295 s` (sage#16; run 42362483952 on `coble_isotropic_orbits`). Each other character is compared, and a changed mathematical value fails the step with its diff. |
+| Read the I_{1,8} chamber with CoxIter | `set -e` is necessary: the acceptance is a Python assertion, and without it a failed comparison falls through and the step stays green. CoxIter reads a graph file whose first line is the vertex count, then one `<a> <b> <order>` per edge. A research record is not that format: in run 42362483952 CoxIter read the digits of the first root line as a vertex count and reported an eight-vertex simplex. The step builds the graph from the `walls: 9` line and the `edges (i, j, label)` list of the record. The verdict of the engine (cocompactness, covolume, characteristic) is evidence, not a gate, so that call may exit non-zero. The acceptance is the reading: the Coxeter matrix that `-pcm` prints (m_ij = 2 where there is no edge) must equal, entry by entry, the matrix of the edge list of the record, and that call must exit 0. |
+| Show the layer media types it published | The step reads the digest that a runner pulls and the compression of its layers. |
