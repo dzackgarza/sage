@@ -156,20 +156,21 @@ def fetch_blob(credentials: str, image: str, digest: str, destination: Path, att
     configuration = "".join(
         f"header = {json.dumps(f'{key}: {value}')}\n" for key, value in request.header_items()
     )
+    destination.unlink(missing_ok=True)
     for attempt in range(1, attempts + 1):
-        with destination.open("wb") as handle:
-            transfer = subprocess.run(
-                [
-                    curl, "--disable", "--config", "-", "--fail", "--location",
-                    "--silent", "--show-error", "--connect-timeout", "300",
-                    "--speed-limit", "65536", "--speed-time", "60", request.full_url,
-                ],
-                input=configuration,
-                text=True,
-                stdout=handle,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
+        transfer = subprocess.run(
+            [
+                curl, "--disable", "--config", "-", "--fail", "--location",
+                "--silent", "--show-error", "--connect-timeout", "300",
+                "--speed-limit", "65536", "--speed-time", "60",
+                "--continue-at", "-", "--output", str(destination), request.full_url,
+            ],
+            input=configuration,
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
         if transfer.returncode != 0:
             log(f"layer {digest[:19]} attempt {attempt}/{attempts}: curl exit {transfer.returncode}: {transfer.stderr.strip()}")
             time.sleep(attempt)
@@ -180,6 +181,7 @@ def fetch_blob(credentials: str, image: str, digest: str, destination: Path, att
                 sha.update(chunk)
         if "sha256:" + sha.hexdigest() == digest:
             return
+        destination.unlink(missing_ok=True)
         log(f"layer {digest[:19]} attempt {attempt}/{attempts}: the transfer does not match its digest")
     raise SystemExit(f"layer {digest} could not be fetched and verified after {attempts} attempts")
 
