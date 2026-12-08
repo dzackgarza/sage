@@ -187,7 +187,7 @@ def fetch_blob(credentials: str, image: str, digest: str, destination: Path, att
 def clear(directory: Path) -> None:
     for entry in directory.iterdir():
         if entry.is_dir() and not entry.is_symlink():
-            shutil.rmtree(entry, ignore_errors=True)
+            shutil.rmtree(entry)
         else:
             entry.unlink(missing_ok=True)
 
@@ -221,14 +221,13 @@ def layer_stream(blob: Path, media_type: str) -> tuple[object, subprocess.Popen 
     return zstd.open(blob, "rb"), None
 
 
-def apply_layer(blob: Path, root: Path, media_type: str) -> int:
-    """Apply one OCI layer, resolving whiteouts; return the members skipped.
+def apply_layer(blob: Path, root: Path, media_type: str) -> None:
+    """Apply one OCI layer, resolving whiteouts.
 
     The archive is read as a stream, one member at a time, because a decompressed
     layer is a pipe: `getmembers()` would have to hold it and `extract()` would then
     find nothing behind it.
     """
-    skipped = 0
     stream, process = layer_stream(blob, media_type)
     try:
         with tarfile.open(fileobj=stream, mode="r|" if process else "r|*") as archive:
@@ -243,7 +242,7 @@ def apply_layer(blob: Path, root: Path, media_type: str) -> int:
                 if base.startswith(".wh."):
                     target = parent / base[4:]
                     if target.is_dir() and not target.is_symlink():
-                        shutil.rmtree(target, ignore_errors=True)
+                        shutil.rmtree(target)
                     else:
                         target.unlink(missing_ok=True)
                     continue
@@ -261,13 +260,16 @@ def apply_layer(blob: Path, root: Path, media_type: str) -> int:
                     continue
                 try:
                     archive.extract(member, root, filter="fully_trusted", set_attrs=True)
-                except (PermissionError, OSError):
-                    skipped += 1
+                except OSError as error:
+                    raise OSError(
+                        error.errno,
+                        f"cannot extract image member {member.name}: {error.strerror}",
+                        error.filename or str(root / member.name),
+                    ) from error
     finally:
         stream.close()
         if process is not None:
             process.wait()
-    return skipped
 
 
 def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
@@ -284,6 +286,7 @@ def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
     _, config = read_json(credentials, image, f"blobs/{resolved['config']}", "*/*")
     resolved["revision"] = config.get("config", {}).get("Labels", {}).get("org.opencontainers.image.revision", "")
     resolved["env"] = config.get("config", {}).get("Env", []) or []
+    stamp_path(cache).unlink(missing_ok=True)
     applied = resume_point(cache, resolved["manifest"], root)
     if applied:
         log(f"resuming {root}: the {applied} layers an earlier fetch applied are kept")
@@ -293,18 +296,15 @@ def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
         root.mkdir(parents=True)
     log(f"{len(resolved['layers'])} layers, {sum(layer['size'] for layer in resolved['layers']) / 1e9:.2f} GB compressed")
     blob = cache / "layer.blob"
-    skipped = 0
     for position, layer in enumerate(resolved["layers"], start=1):
         if position <= applied:
             continue
         log(f"[{position}/{len(resolved['layers'])}] {layer['size'] / 1e6:.1f} MB {layer['digest'][:19]}")
         fetch_blob(credentials, image, layer["digest"], blob)
-        skipped += apply_layer(blob, root, layer.get("mediaType", ""))
+        apply_layer(blob, root, layer.get("mediaType", ""))
         blob.unlink()
         progress_path(cache).write_text(json.dumps({"manifest": resolved["manifest"], "layers": position}) + "\n")
     progress_path(cache).unlink(missing_ok=True)
-    if skipped:
-        log(f"{skipped} files not writable by this user; the rest of the image is intact")
     record = {key: resolved[key] for key in ("image", "reference", "index", "manifest", "config", "revision", "env")}
     record["unpacked"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     stamp_path(cache).write_text(json.dumps(record, indent=2) + "\n")

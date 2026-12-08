@@ -118,6 +118,8 @@ Requirements, both checked before anything runs:
 `fetch` requires `curl` (`apt install curl`, `dnf install curl`). A transfer
 that stays below 64 KiB/s for 60 seconds returns to the existing three-attempt
 retry loop; every completed layer still has its full digest verified.
+Filesystem extraction errors stop the fetch with the affected path and errno.
+The completed-layer record stays at the prior layer; no image stamp is retained.
 
 `fetch` unpacks layers the image is published with, and those are zstd-compressed
 (the build passes `compression=zstd`): it needs the `zstd` binary
