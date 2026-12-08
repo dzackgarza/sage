@@ -71,6 +71,19 @@ docker/sage-image.py run -- sage -c 'print(ZZ(2)**10)'
 docker/sage-image.py run -- /sage/.venv/bin/python -m pytest tests/
 ```
 
+Install ordinary commands from the same runner:
+
+```sh
+docker/sage-image.py install-launchers
+```
+
+This links `sage`, `lean`, `lake` and `elan` into `~/.local/bin`. Each command
+uses the recorded image in the default cache, with the host home directory
+bound at its original path so absolute project paths remain available.
+Provision that cache with `fetch` after establishing enough disk space for the
+unpacked image and its largest compressed layer. The OpenMath setup recipe
+installs these links from the owned Sage checkout.
+
 `check` runs the environment check of the image, which its build runs too:
 
 ```sh

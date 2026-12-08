@@ -50,6 +50,7 @@ REFERENCE = "develop"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sage-image"
 STAMP = "image.json"
 PROGRESS = "image.partial.json"
+IMAGE_COMMANDS = ("sage", "lean", "lake", "elan")
 
 ACCEPT_INDEX = "application/vnd.oci.image.index.v1+json"
 ACCEPT_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -401,6 +402,15 @@ def command(
 
 
 def main(argv: list[str]) -> int:
+    invoked = Path(sys.argv[0]).name
+    if invoked in IMAGE_COMMANDS:
+        if not stamp_path(CACHE).is_file():
+            raise SystemExit(
+                f"no research image in {CACHE}; provision it with "
+                f"{Path(__file__).resolve()} fetch before running {invoked}"
+            )
+        home = str(Path.home())
+        argv = ["run", "--bind", f"{home}:{home}", "--", invoked, *argv]
     parser = argparse.ArgumentParser(prog="sage-image.py", description=__doc__.splitlines()[0])
     parser.add_argument("--cache", type=Path, default=CACHE)
     parser.add_argument("--image", default=IMAGE)
@@ -411,6 +421,7 @@ def main(argv: list[str]) -> int:
     commands.add_parser("fetch", help="fetch and unpack the image")
     commands.add_parser("info", help="print the digests the cache was unpacked from")
     commands.add_parser("check", help="run the image's research environment check")
+    commands.add_parser("install-launchers", help="link sage, lean, lake and elan into ~/.local/bin")
     run = commands.add_parser("run", help="run a command inside the image")
     run.add_argument("--bind", action="append", default=[], metavar="SRC[:DEST]", help="mount SRC at DEST (default: its own path)")
     run.add_argument("--env", action="append", default=[], metavar="KEY=VALUE")
@@ -420,6 +431,25 @@ def main(argv: list[str]) -> int:
         rest = rest[1:]
     if options.command == "run" and not rest:
         parser.error("run needs a command after --")
+
+    if options.command == "install-launchers":
+        if (
+            rest or options.rootfs or options.cache != CACHE
+            or options.image != IMAGE or options.reference != REFERENCE or options.digest
+        ):
+            parser.error("install-launchers uses the default image cache and takes no arguments")
+        source = Path(__file__).resolve()
+        directory = Path.home() / ".local" / "bin"
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in IMAGE_COMMANDS:
+            target = directory / name
+            if target.exists() or target.is_symlink():
+                if target.is_symlink() and target.resolve() == source:
+                    continue
+                raise SystemExit(f"refusing to replace an existing command: {target}")
+            target.symlink_to(source)
+        print(f"Research image commands installed in {directory}")
+        return 0
 
     record: dict = {}
     if options.rootfs:
