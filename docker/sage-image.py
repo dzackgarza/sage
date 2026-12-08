@@ -148,13 +148,7 @@ def resume_point(cache: Path, manifest: str, root: Path) -> int:
 
 
 def fetch_blob(credentials: str, image: str, digest: str, destination: Path, attempts: int = 3) -> None:
-    """Download one blob, verifying it, and retry a transfer that did not verify.
-
-    A registry connection that ends early leaves a short body and no exception, and
-    the digest is what catches it: the layer a reader receives is only the layer the
-    manifest named if the hash matches. Retrying here restarts this one blob, which
-    is seconds of a layer that costs minutes to unpack again from the first.
-    """
+    """Download one blob, verifying it, and retry a transfer that did not verify."""
     curl = shutil.which("curl")
     if curl is None:
         raise SystemExit("curl is not installed: apt install curl (or dnf install curl).")
