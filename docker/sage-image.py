@@ -20,6 +20,7 @@ what the cache holds.  ``run`` passes ``--`` and everything after it to the
 image, with the current directory mounted at its own path so a checkout of a
 consumer repository is visible at the path its tests expect.
 
+Fetching requires curl (``apt install curl``, ``dnf install curl``).
 bubblewrap must be installed (``apt install bubblewrap``, ``dnf install
 bubblewrap``) and the kernel must allow unprivileged user namespaces; ``run``
 names which of the two is missing.  Where neither is available, run the job in
@@ -33,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import http.client
 import json
 import os
 import shutil
@@ -101,9 +101,6 @@ def resolve(credentials: str, image: str, reference: str) -> dict:
         _, manifest = read_json(credentials, image, f"manifests/{entry['digest']}", ACCEPT_MANIFEST)
         index_digest = digest
     else:
-        # The reference named the platform manifest itself, which is what `--digest`
-        # pins: there is no index above it to record, and the digest that names the
-        # cache is the one that was asked for.
         entry = {"digest": digest}
         manifest = document
         index_digest = digest
@@ -158,22 +155,39 @@ def fetch_blob(credentials: str, image: str, digest: str, destination: Path, att
     manifest named if the hash matches. Retrying here restarts this one blob, which
     is seconds of a layer that costs minutes to unpack again from the first.
     """
+    curl = shutil.which("curl")
+    if curl is None:
+        raise SystemExit("curl is not installed: apt install curl (or dnf install curl).")
+    request = blob_request(credentials, image, f"blobs/{digest}", "*/*")
+    configuration = "".join(
+        f"header = {json.dumps(f'{key}: {value}')}\n" for key, value in request.header_items()
+    )
     for attempt in range(1, attempts + 1):
-        sha = hashlib.sha256()
-        try:
-            with urllib.request.urlopen(blob_request(credentials, image, f"blobs/{digest}", "*/*"), timeout=300) as response:
-                with destination.open("wb") as handle:
-                    while chunk := response.read(1 << 22):
-                        sha.update(chunk)
-                        handle.write(chunk)
-        except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as error:
-            log(f"layer {digest[:19]} attempt {attempt}/{attempts}: {error}")
+        with destination.open("wb") as handle:
+            transfer = subprocess.run(
+                [
+                    curl, "--disable", "--config", "-", "--fail", "--location",
+                    "--silent", "--show-error", "--connect-timeout", "300",
+                    "--speed-limit", "65536", "--speed-time", "60", request.full_url,
+                ],
+                input=configuration,
+                text=True,
+                stdout=handle,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        if transfer.returncode != 0:
+            log(f"layer {digest[:19]} attempt {attempt}/{attempts}: curl exit {transfer.returncode}: {transfer.stderr.strip()}")
             time.sleep(attempt)
             continue
+        sha = hashlib.sha256()
+        with destination.open("rb") as handle:
+            while chunk := handle.read(1 << 22):
+                sha.update(chunk)
         if "sha256:" + sha.hexdigest() == digest:
             return
         log(f"layer {digest[:19]} attempt {attempt}/{attempts}: the transfer does not match its digest")
-    raise SystemExit(f"layer {digest} does not match its digest; the registry or the transfer is corrupt")
+    raise SystemExit(f"layer {digest} could not be fetched and verified after {attempts} attempts")
 
 
 def clear(directory: Path) -> None:
@@ -242,10 +256,6 @@ def apply_layer(blob: Path, root: Path, media_type: str) -> int:
                 if not (member.isreg() or member.isdir() or member.issym() or member.islnk()):
                     continue
                 if member.islnk():
-                    # A hard link names a member of the same layer, and `tarfile`
-                    # extracts one by copying that member's data -- a seek backwards,
-                    # which a decompressed stream refuses. Link the two paths in the
-                    # tree instead, which is what the image has.
                     target = root / member.linkname
                     link = root / member.name
                     link.parent.mkdir(parents=True, exist_ok=True)
@@ -258,8 +268,6 @@ def apply_layer(blob: Path, root: Path, media_type: str) -> int:
                 try:
                     archive.extract(member, root, filter="fully_trusted", set_attrs=True)
                 except (PermissionError, OSError):
-                    # A path this user may not write, or an owner it may not set:
-                    # the content that matters to Sage is readable without it.
                     skipped += 1
     finally:
         stream.close()
@@ -281,8 +289,6 @@ def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
 
     _, config = read_json(credentials, image, f"blobs/{resolved['config']}", "*/*")
     resolved["revision"] = config.get("config", {}).get("Labels", {}).get("org.opencontainers.image.revision", "")
-    # What the image declares for its own processes: JULIA_DEPOT_PATH, SAGE_BIN,
-    # PATH and the rest. A container runtime applies these; so does this one.
     resolved["env"] = config.get("config", {}).get("Env", []) or []
     applied = resume_point(cache, resolved["manifest"], root)
     if applied:
@@ -316,8 +322,6 @@ def user_namespaces() -> str | None:
     knob = Path("/proc/sys/kernel/unprivileged_userns_clone")
     if knob.exists() and knob.read_text().strip() == "0":
         return "/proc/sys/kernel/unprivileged_userns_clone is 0"
-    # A failure here is the answer, not an error: the caller reports why the
-    # namespace is unavailable.
     probe = subprocess.run(
         ["bwrap", "--unshare-user-try", "--ro-bind", "/", "/", "--", "true"],
         capture_output=True,
@@ -367,10 +371,6 @@ def command(
     mounts = ["--bind", str(rootfs), "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(home), "/root"]
     if Path("/sys").is_dir():
         mounts += ["--bind", "/sys", "/sys"]
-    # The image's own directories are owned by the account that built it and
-    # are not traversable from this one, so a host directory is mounted as a
-    # new path rather than over its own: /work for the current directory, and
-    # whatever DEST a caller asks for with --bind SRC:DEST.
     mounts += ["--bind", os.path.abspath(os.getcwd()), "/work"]
     workdir = directory or "/work"
     for mount in binds:
@@ -389,15 +389,10 @@ def command(
     for entry in environment:
         key, _, value = entry.partition("=")
         variables[key] = value
-    # --clearenv: a container runtime gives the process the image's environment,
-    # not the caller's. Inheriting the host's PYTHONPATH, LD_LIBRARY_PATH or
-    # XDG_* would let it shadow the image's own modules and paths.
     argv = ["bwrap", *mounts, "--clearenv", "--chdir", workdir, "--unshare-pid", "--die-with-parent"]
     for key, value in variables.items():
         argv += ["--setenv", key, value]
     argv += ["--", *arguments]
-    # The command's own failure is this tool's exit status, which the caller
-    # propagates; raising here would replace it with a traceback.
     return subprocess.run(argv, check=False).returncode
 
 

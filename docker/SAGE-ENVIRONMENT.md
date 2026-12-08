@@ -115,6 +115,10 @@ Requirements, both checked before anything runs:
   such a host is reported as unsupported, and the image runs there through
   Docker or as a CI job container instead.
 
+`fetch` requires `curl` (`apt install curl`, `dnf install curl`). A transfer
+that stays below 64 KiB/s for 60 seconds returns to the existing three-attempt
+retry loop; every completed layer still has its full digest verified.
+
 `fetch` unpacks layers the image is published with, and those are zstd-compressed
 (the build passes `compression=zstd`): it needs the `zstd` binary
 (`apt install zstd`) unless the host's Python is 3.14 or later, whose
