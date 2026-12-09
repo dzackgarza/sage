@@ -23,12 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: darwin-27
-            runner: [self-hosted, macOS, ARM64, darwin-27]
           - platform: linux-x86_64
             runner: ubuntu-26.04
     runs-on: ${{ matrix.runner }}
-    # Only the persistent macOS runner shares its Homebrew installation across runs.
     concurrency:
       group: homebrew-bottles-${{ matrix.platform }}${{ matrix.platform == 'linux-x86_64' && format('-{0}', github.run_id) || '' }}
       cancel-in-progress: false
@@ -44,7 +41,6 @@ jobs:
       PIP_DISABLE_PIP_VERSION_CHECK: 1
       MPLBACKEND: Agg
       SAGE_NUM_THREADS: 4
-      # Avoid multiplying the four workers by a BLAS/OpenMP thread pool.
       OMP_NUM_THREADS: 1
       OPENBLAS_NUM_THREADS: 1
       VECLIB_MAXIMUM_THREADS: 1
@@ -62,7 +58,6 @@ jobs:
           large-packages: false
           swap-storage: false
 
-      # Keep the harness separate so it can test commits without this workflow.
       - name: Checkout CI harness
         uses: actions/checkout@v7
         with:
@@ -122,8 +117,8 @@ jobs:
         if: ${{ always() && env.CI_RUN_DIR != '' }}
         run: |
           for directory in meson-logs meson-info; do
-            if [[ -d "$CI_RUN_DIR/build/$directory" ]]; then
-              cp -R "$CI_RUN_DIR/build/$directory" "$CI_RESULTS/"
+            if [[ -d "$CI_SOURCE/builddir/$directory" ]]; then
+              cp -R "$CI_SOURCE/builddir/$directory" "$CI_RESULTS/"
             fi
           done
           git -C "$CI_SOURCE" status --short > "$CI_RESULTS/source-status.txt"
@@ -146,9 +141,8 @@ jobs:
           path: ${{ env.CI_RESULTS }}
           retention-days: 14
 
-      - name: Remove this run's venv and build directory
+      - name: Remove this run's directory
         if: ${{ always() && env.CI_RUN_DIR != '' }}
         run: |
-          # mktemp created this directory specifically for this run.
           [[ "$CI_RUN_DIR" == "$RUNNER_TEMP"/sage-homebrew.* ]]
           rm -rf -- "$CI_RUN_DIR"

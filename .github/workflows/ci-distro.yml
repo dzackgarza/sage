@@ -23,7 +23,6 @@ jobs:
       targets_pre: all-sage-local
       targets: build
       targets_optional: ptestlong
-      # #43045's OpenMP interrupt fix requires Sage's patched M4RI until an upstream release.
       extra_configure_args: --without-system-m4ri
       tox_system_factors: >-
           ["ubuntu-resolute"]
@@ -39,8 +38,9 @@ jobs:
       targets_pre: all-sage-local
       targets: build
       targets_optional: ptestlong
-      # #43045's OpenMP interrupt fix requires Sage's patched M4RI until an upstream release.
       extra_configure_args: --without-system-m4ri
+      tox_system_factors: >-
+          ["ubuntu-resolute", "fedora-43", "fedora-44", "fedora-45"]
       tox_packages_factors: >-
           ["standard"]
       docker_push_repository: ghcr.io/${{ github.repository }}/
@@ -75,7 +75,6 @@ jobs:
           brew tap macaulay2/tap
           brew tap apaffenholz/polymake
           brew trust --tap dimpase/tap dimpase/gap macaulay2/tap apaffenholz/polymake
-          # Replace core PARI and data packages with the matching tap formulae.
           for formula in pari pari-elldata pari-galdata pari-galpol pari-seadata; do
             if brew list --formula --full-name | grep -x "$formula" > /dev/null; then
               HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --force --ignore-dependencies "$formula"
@@ -98,5 +97,5 @@ jobs:
       - name: Test
         continue-on-error: true
         run: |
-          source ./.homebrew-build-env # Needed so that runtime cython can find the dependencies
+          source ./.homebrew-build-env
           ./sage -t --all -p4

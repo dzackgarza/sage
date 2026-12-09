@@ -45,14 +45,13 @@ def provenance():
     from packaging.version import Version
 
     source = Path(os.environ["CI_SOURCE"]).resolve()
-    build = Path(os.environ["CI_RUN_DIR"], "build").resolve()
+    build = Path(os.environ["CI_SOURCE"], "builddir").resolve()
     result = {
         "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "python": sys.executable,
         "modules": {},
         "dependencies": {},
     }
-    # Check both pure Python and compiled modules.
     for name, expected in (("sage.all", source), ("sage.rings.integer", build)):
         path = Path(importlib.import_module(name).__file__).resolve()
         if not path.is_relative_to(expected):
@@ -94,7 +93,6 @@ def doctest():
         path = Path(value).resolve()
         if not path.is_relative_to(root) or not path.exists():
             raise ValueError(f"Expected an existing path under src/sage: {value}")
-    # The workflow runs pytest separately and saves its JUnit report.
     from sage.doctest.control import DocTestController, DocTestDefaults
     options = DocTestDefaults(runtest_default=True, all=full_suite,
                               nthreads=int(os.environ.get("CI_JOBS", "4")), format="github",
