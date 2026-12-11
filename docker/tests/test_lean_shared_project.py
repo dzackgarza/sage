@@ -182,6 +182,51 @@ def test_the_plan_names_each_checkout_for_the_binding(image):
     assert f"RESOLVE\t{repository}" in result.stdout, result.stdout
 
 
+
+def test_build_uses_revision_resolved_before_master_moves(tmp_path):
+    """The build resolves a single revision even if upstream advances before provisioning."""
+    upstream = tmp_path / "upstream"
+    subprocess.run(
+        ["git", "init", "--quiet", "--initial-branch=master", str(upstream)], check=True
+    )
+    git(upstream, "config", "user.email", "fixture@example.com")
+    git(upstream, "config", "user.name", "fixture")
+    (upstream / "Original.lean").write_text("-- original upstream head\n", encoding="utf-8")
+    git(upstream, "add", "Original.lean")
+    selected = git(
+        upstream, "commit-tree", git(upstream, "write-tree"), "-m", "Original"
+    )
+    git(upstream, "update-ref", "refs/heads/master", selected)
+    (upstream / "New.lean").write_text("-- newer upstream head\n", encoding="utf-8")
+    git(upstream, "add", "New.lean")
+    advanced = git(
+        upstream, "commit-tree", git(upstream, "write-tree"),
+        "-p", selected, "-m", "Advance upstream"
+    )
+    git(upstream, "update-ref", "refs/heads/master", advanced)
+    repos = tmp_path / "repos"
+    repos.mkdir()
+    project = tmp_path / "mathlib"
+    result = subprocess.run(
+        ["bash", str(SCRIPT), str(repos), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "MATHLIB_PROJECT": str(project),
+            "MATHLIB_RECORD": str(tmp_path / "lean-image.json"),
+            "MATHLIB_REPOSITORY": f"file://{upstream}",
+            "MATHLIB_REVISION": selected,
+            "ELAN_HOME": str(tmp_path / "elan"),
+            "PYTHON": "python3",
+        },
+    )
+    assert result.stdout.strip() == (
+        f"a build would resolve {project} at {selected} and build its closure"
+    )
+
+
 def test_no_lean_checkout_is_reported_rather_than_passing_quietly(image):
     result = image.run("--dry-run")
     assert result.returncode == 0, result.stderr
