@@ -1,14 +1,14 @@
 [build-system]
 build-backend = 'mesonpy'
 requires = [
-  'cypari2 >=2.2.1; sys_platform != "win32"',
-  'meson >=1.11.2',
-  'meson-python',
+  'cypari2 >=2.2.1, !=2.2.7, !=2.2.8; sys_platform != "win32"',
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'gmpy2 >=2.1.5',
   'jinja2',
-  'memory_allocator',
+  'memory_allocator >= 0.2.0',
+  'meson >=1.11.2',
+  'meson-python',
   'numpy >=2.5',
 ]
 [tool.meson-python.args]
@@ -28,13 +28,13 @@ classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: Python :: Implementation :: CPython",
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = [
   'conway-polynomials >=0.8',
-  'cypari2 >=2.2.1; sys_platform != "win32"',
-  'six >=1.15.0',
+  'cypari2 >=2.2.1, !=2.2.7, !=2.2.8; sys_platform != "win32"',
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'fpylll >=0.5.9; sys_platform != "win32"',
@@ -44,21 +44,21 @@ dependencies = [
   'ipywidgets >=7.5.1',
   'jupyter-client',
   'matplotlib >=3.10.0',
-  'memory_allocator',
+  'memory_allocator >= 0.2.0',
   'mpmath >=1.1.0',
   'networkx >=3.5',
   'numpy >=2.3.0',
   'pexpect >=4.8.0',
   'pillow >=7.2.0',
+  'pkgconfig',
   'platformdirs',
   'pplpy >=0.8.6; sys_platform != "win32"',
-  'primecountpy; sys_platform != "win32"',
+  'primecountpy >= 0.2.1; sys_platform != "win32"',
   'ptyprocess > 0.5',
   'requests >=2.13.0',
   'scipy >=1.15',
-  'sphinx >=9.1, <10',
+  'six >=1.15.0',
   'sympy >=1.6, <2.0',
-  'pkgconfig',
   'traitlets',
 ]
 description = "Sage: Open Source Mathematics Software: Standard Python Library"
@@ -90,15 +90,15 @@ sage = "sage.cli.__main__:main"
 platforms = ['linux-64', 'linux-aarch64', 'osx-64', 'osx-arm64']
 
 [tool.pytest.ini_options]
-norecursedirs = "local prefix venv build builddir pkgs .git .github src/doc src/bin src/sage/libs/giac tools subprojects docker results"
-python_files = "*_test.py"
 addopts = "--import-mode importlib -p no:warnings --strict-markers"
-doctest_optionflags = "NORMALIZE_WHITESPACE ELLIPSIS"
 consider_namespace_packages = true
+doctest_optionflags = "NORMALIZE_WHITESPACE ELLIPSIS"
 markers = [
   "long: long-running tests",
   "longlong: extremely long-running tests",
 ]
+norecursedirs = "local prefix venv build builddir pkgs .git .github src/doc src/bin src/sage/libs/giac tools subprojects docker results"
+python_files = "*_test.py"
 
 [external]
 build-requires = [
@@ -202,15 +202,15 @@ dev = [
   "python-build",
   "ruff",
   "tqdm",
-  "ty >=0.0.12",
+  "ty >=0.0.90",
   "uv",
   "virtualenv >=21.14.13",
-  'cypari2 >=2.2.1; sys_platform != "win32"',
+  'cypari2 >=2.2.1, !=2.2.7, !=2.2.8; sys_platform != "win32"',
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'gmpy2 >=2.1.5',
   'jinja2',
-  'memory_allocator',
+  'memory_allocator >= 0.2.0',
   'meson-python',
   'numpy >=2.5',
 ]
@@ -218,10 +218,14 @@ docs = [
   "docutils",
   "furo",
   "jupyter-sphinx",
+  "latexcodec",
+  "pybtex >=0.25",
+  "pybtex-docutils >=1.0.2",
   "python-dateutil",
   "sphinx >=9.1, <10",
   "sphinx-copybutton",
   "sphinx-inline-tabs",
+  "sphinxcontrib-bibtex >=2.7, <3",
 ]
 lint = ["flake8-rst-docstrings", "pycodestyle", "relint", "ruff"]
 research-environment = [
@@ -263,12 +267,12 @@ research-environment-tests = [
   "mypy>=2",
   "openapi-spec-validator",
   "pillow>=10.0.0",
-  "pytest>=7.0,>=8,>=9.1,<10",
   "pytest-asyncio",
   "pytest-cov>=7.0",
   "pytest-reportlog>=1.0.0",
   "pytest-timeout>=2.1.0,>=2.4.0",
   "pytest-xdist>=3.8",
+  "pytest>=7.0,>=8,>=9.1,<10",
   "pyyaml>=6.0.3,>=6",
   "ruff>=0.16.5,<1",
   "sage-mypy-category-plugin",
@@ -280,6 +284,7 @@ research-environment-tests = [
 dzack-research = { git = "https://github.com/dzackgarza/research" }
 jupyter-mcp-server = { git = "https://github.com/dzackgarza/jupyter-mcp-server" }
 latticedb = { git = "https://github.com/dzackgarza/lattice-database" }
+ore-algebra = { git = "https://github.com/dzackgarza/ore_algebra", rev = "cc9eca1dbaec5405161ff850d20b9f081c3be41b" }
 sage-categories = { git = "https://github.com/dzackgarza/sage-categories" }
 sage-categories-homotopy = { git = "https://github.com/dzackgarza/sage-categories", subdirectory = "native/homotopy-python" }
 sage-extensions = { git = "https://github.com/dzackgarza/sage-extensions" }
@@ -290,8 +295,6 @@ sage-mypy-category-plugin = { git = "https://github.com/dzackgarza/sagemath-mypy
 sage-stubs = { git = "https://github.com/dzackgarza/sage-stubs.git" }
 tree-sitter-sage = { git = "https://github.com/dzackgarza/tree-sitter-sage" }
 vinal = { git = "https://github.com/dzackgarza/vinal.git" }
-cypari2 = { url = "https://github.com/sagemath/cypari2/archive/3d7553e63d88ccafc445fa5cf577dad65a056d88.tar.gz" }
-ore-algebra = { git = "https://github.com/dzackgarza/ore_algebra", rev = "cc9eca1dbaec5405161ff850d20b9f081c3be41b" }
 
 [tool.ty]
 [tool.ty.rules]
@@ -302,6 +305,7 @@ ore-algebra = { git = "https://github.com/dzackgarza/ore_algebra", rev = "cc9eca
 "conflicting-declarations" = "ignore"
 "deprecated" = "ignore"
 "empty-body" = "ignore"
+"import-not-found" = "ignore"
 "inconsistent-mro" = "ignore"
 "index-out-of-bounds" = "ignore"
 "invalid-argument-type" = "ignore"
@@ -332,7 +336,6 @@ ore-algebra = { git = "https://github.com/dzackgarza/ore_algebra", rev = "cc9eca
 "unknown-argument" = "ignore"
 "unresolved-attribute" = "ignore"
 "unresolved-global" = "ignore"
-"unresolved-import" = "ignore"
 "unresolved-reference" = "ignore"
 "unsupported-base" = "ignore"
 "unsupported-operator" = "ignore"
@@ -343,8 +346,8 @@ ore-algebra = { git = "https://github.com/dzackgarza/ore_algebra", rev = "cc9eca
 target-version = "py313"
 
 exclude = [
-  "src/doc/",
   "build/",
+  "src/doc/",
 ]
 
 [tool.ruff.format]
@@ -711,7 +714,6 @@ select = [
 ignore = ["E501", "E741"]
 
 [tool.uv]
-no-build-isolation-package = ["sagemath"]
 config-settings-package = { cypari2 = { setup-args = [
   "-Dpari_prefix=/sage/.venv",
 ] }, sagemath = { build-dir = "builddir" }, tree-sitter-sage = { editable_mode = "strict" } }
@@ -723,6 +725,7 @@ no-binary-package = [
   "pynormaliz",
   "python-flint",
 ]
+no-build-isolation-package = ["sagemath"]
 
 [[tool.uv.dependency-metadata]]
 name = "sage-numerical-backends-coin"

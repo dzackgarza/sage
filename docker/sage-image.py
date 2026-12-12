@@ -20,6 +20,7 @@ what the cache holds.  ``run`` passes ``--`` and everything after it to the
 image, with the current directory mounted at its own path so a checkout of a
 consumer repository is visible at the path its tests expect.
 
+Fetching requires curl (``apt install curl``, ``dnf install curl``).
 bubblewrap must be installed (``apt install bubblewrap``, ``dnf install
 bubblewrap``) and the kernel must allow unprivileged user namespaces; ``run``
 names which of the two is missing.  Where neither is available, run the job in
@@ -32,8 +33,8 @@ the image.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
-import http.client
 import json
 import os
 import shutil
@@ -50,6 +51,7 @@ REFERENCE = "develop"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sage-image"
 STAMP = "image.json"
 PROGRESS = "image.partial.json"
+IMAGE_COMMANDS = ("sage", "lean", "lake", "elan")
 
 ACCEPT_INDEX = "application/vnd.oci.image.index.v1+json"
 ACCEPT_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -100,9 +102,6 @@ def resolve(credentials: str, image: str, reference: str) -> dict:
         _, manifest = read_json(credentials, image, f"manifests/{entry['digest']}", ACCEPT_MANIFEST)
         index_digest = digest
     else:
-        # The reference named the platform manifest itself, which is what `--digest`
-        # pins: there is no index above it to record, and the digest that names the
-        # cache is the one that was asked for.
         entry = {"digest": digest}
         manifest = document
         index_digest = digest
@@ -150,35 +149,48 @@ def resume_point(cache: Path, manifest: str, root: Path) -> int:
 
 
 def fetch_blob(credentials: str, image: str, digest: str, destination: Path, attempts: int = 3) -> None:
-    """Download one blob, verifying it, and retry a transfer that did not verify.
-
-    A registry connection that ends early leaves a short body and no exception, and
-    the digest is what catches it: the layer a reader receives is only the layer the
-    manifest named if the hash matches. Retrying here restarts this one blob, which
-    is seconds of a layer that costs minutes to unpack again from the first.
-    """
+    """Download one blob, verifying it, and retry a transfer that did not verify."""
+    curl = shutil.which("curl")
+    if curl is None:
+        raise SystemExit("curl is not installed: apt install curl (or dnf install curl).")
+    request = blob_request(credentials, image, f"blobs/{digest}", "*/*")
+    configuration = "".join(
+        f"header = {json.dumps(f'{key}: {value}')}\n" for key, value in request.header_items()
+    )
+    destination.unlink(missing_ok=True)
     for attempt in range(1, attempts + 1):
-        sha = hashlib.sha256()
-        try:
-            with urllib.request.urlopen(blob_request(credentials, image, f"blobs/{digest}", "*/*"), timeout=300) as response:
-                with destination.open("wb") as handle:
-                    while chunk := response.read(1 << 22):
-                        sha.update(chunk)
-                        handle.write(chunk)
-        except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as error:
-            log(f"layer {digest[:19]} attempt {attempt}/{attempts}: {error}")
+        transfer = subprocess.run(
+            [
+                curl, "--disable", "--config", "-", "--fail", "--location",
+                "--silent", "--show-error", "--connect-timeout", "300",
+                "--speed-limit", "65536", "--speed-time", "60",
+                "--continue-at", "-", "--output", str(destination), request.full_url,
+            ],
+            input=configuration,
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if transfer.returncode != 0:
+            log(f"layer {digest[:19]} attempt {attempt}/{attempts}: curl exit {transfer.returncode}: {transfer.stderr.strip()}")
             time.sleep(attempt)
             continue
+        sha = hashlib.sha256()
+        with destination.open("rb") as handle:
+            while chunk := handle.read(1 << 22):
+                sha.update(chunk)
         if "sha256:" + sha.hexdigest() == digest:
             return
+        destination.unlink(missing_ok=True)
         log(f"layer {digest[:19]} attempt {attempt}/{attempts}: the transfer does not match its digest")
-    raise SystemExit(f"layer {digest} does not match its digest; the registry or the transfer is corrupt")
+    raise SystemExit(f"layer {digest} could not be fetched and verified after {attempts} attempts")
 
 
 def clear(directory: Path) -> None:
     for entry in directory.iterdir():
         if entry.is_dir() and not entry.is_symlink():
-            shutil.rmtree(entry, ignore_errors=True)
+            shutil.rmtree(entry)
         else:
             entry.unlink(missing_ok=True)
 
@@ -212,14 +224,13 @@ def layer_stream(blob: Path, media_type: str) -> tuple[object, subprocess.Popen 
     return zstd.open(blob, "rb"), None
 
 
-def apply_layer(blob: Path, root: Path, media_type: str) -> int:
-    """Apply one OCI layer, resolving whiteouts; return the members skipped.
+def apply_layer(blob: Path, root: Path, media_type: str) -> None:
+    """Apply one OCI layer, resolving whiteouts.
 
     The archive is read as a stream, one member at a time, because a decompressed
     layer is a pipe: `getmembers()` would have to hold it and `extract()` would then
     find nothing behind it.
     """
-    skipped = 0
     stream, process = layer_stream(blob, media_type)
     try:
         with tarfile.open(fileobj=stream, mode="r|" if process else "r|*") as archive:
@@ -234,17 +245,13 @@ def apply_layer(blob: Path, root: Path, media_type: str) -> int:
                 if base.startswith(".wh."):
                     target = parent / base[4:]
                     if target.is_dir() and not target.is_symlink():
-                        shutil.rmtree(target, ignore_errors=True)
+                        shutil.rmtree(target)
                     else:
                         target.unlink(missing_ok=True)
                     continue
                 if not (member.isreg() or member.isdir() or member.issym() or member.islnk()):
                     continue
                 if member.islnk():
-                    # A hard link names a member of the same layer, and `tarfile`
-                    # extracts one by copying that member's data -- a seek backwards,
-                    # which a decompressed stream refuses. Link the two paths in the
-                    # tree instead, which is what the image has.
                     target = root / member.linkname
                     link = root / member.name
                     link.parent.mkdir(parents=True, exist_ok=True)
@@ -256,15 +263,16 @@ def apply_layer(blob: Path, root: Path, media_type: str) -> int:
                     continue
                 try:
                     archive.extract(member, root, filter="fully_trusted", set_attrs=True)
-                except (PermissionError, OSError):
-                    # A path this user may not write, or an owner it may not set:
-                    # the content that matters to Sage is readable without it.
-                    skipped += 1
+                except OSError as error:
+                    raise OSError(
+                        error.errno,
+                        f"cannot extract image member {member.name}: {error.strerror}",
+                        error.filename or str(root / member.name),
+                    ) from error
     finally:
         stream.close()
         if process is not None:
             process.wait()
-    return skipped
 
 
 def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
@@ -280,9 +288,8 @@ def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
 
     _, config = read_json(credentials, image, f"blobs/{resolved['config']}", "*/*")
     resolved["revision"] = config.get("config", {}).get("Labels", {}).get("org.opencontainers.image.revision", "")
-    # What the image declares for its own processes: JULIA_DEPOT_PATH, SAGE_BIN,
-    # PATH and the rest. A container runtime applies these; so does this one.
     resolved["env"] = config.get("config", {}).get("Env", []) or []
+    stamp_path(cache).unlink(missing_ok=True)
     applied = resume_point(cache, resolved["manifest"], root)
     if applied:
         log(f"resuming {root}: the {applied} layers an earlier fetch applied are kept")
@@ -292,18 +299,15 @@ def unpack(cache: Path, image: str, reference: str, digest: str | None) -> dict:
         root.mkdir(parents=True)
     log(f"{len(resolved['layers'])} layers, {sum(layer['size'] for layer in resolved['layers']) / 1e9:.2f} GB compressed")
     blob = cache / "layer.blob"
-    skipped = 0
     for position, layer in enumerate(resolved["layers"], start=1):
         if position <= applied:
             continue
         log(f"[{position}/{len(resolved['layers'])}] {layer['size'] / 1e6:.1f} MB {layer['digest'][:19]}")
         fetch_blob(credentials, image, layer["digest"], blob)
-        skipped += apply_layer(blob, root, layer.get("mediaType", ""))
+        apply_layer(blob, root, layer.get("mediaType", ""))
         blob.unlink()
         progress_path(cache).write_text(json.dumps({"manifest": resolved["manifest"], "layers": position}) + "\n")
     progress_path(cache).unlink(missing_ok=True)
-    if skipped:
-        log(f"{skipped} files not writable by this user; the rest of the image is intact")
     record = {key: resolved[key] for key in ("image", "reference", "index", "manifest", "config", "revision", "env")}
     record["unpacked"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     stamp_path(cache).write_text(json.dumps(record, indent=2) + "\n")
@@ -315,8 +319,6 @@ def user_namespaces() -> str | None:
     knob = Path("/proc/sys/kernel/unprivileged_userns_clone")
     if knob.exists() and knob.read_text().strip() == "0":
         return "/proc/sys/kernel/unprivileged_userns_clone is 0"
-    # A failure here is the answer, not an error: the caller reports why the
-    # namespace is unavailable.
     probe = subprocess.run(
         ["bwrap", "--unshare-user-try", "--ro-bind", "/", "/", "--", "true"],
         capture_output=True,
@@ -366,10 +368,6 @@ def command(
     mounts = ["--bind", str(rootfs), "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(home), "/root"]
     if Path("/sys").is_dir():
         mounts += ["--bind", "/sys", "/sys"]
-    # The image's own directories are owned by the account that built it and
-    # are not traversable from this one, so a host directory is mounted as a
-    # new path rather than over its own: /work for the current directory, and
-    # whatever DEST a caller asks for with --bind SRC:DEST.
     mounts += ["--bind", os.path.abspath(os.getcwd()), "/work"]
     workdir = directory or "/work"
     for mount in binds:
@@ -388,19 +386,23 @@ def command(
     for entry in environment:
         key, _, value = entry.partition("=")
         variables[key] = value
-    # --clearenv: a container runtime gives the process the image's environment,
-    # not the caller's. Inheriting the host's PYTHONPATH, LD_LIBRARY_PATH or
-    # XDG_* would let it shadow the image's own modules and paths.
     argv = ["bwrap", *mounts, "--clearenv", "--chdir", workdir, "--unshare-pid", "--die-with-parent"]
     for key, value in variables.items():
         argv += ["--setenv", key, value]
     argv += ["--", *arguments]
-    # The command's own failure is this tool's exit status, which the caller
-    # propagates; raising here would replace it with a traceback.
     return subprocess.run(argv, check=False).returncode
 
 
 def main(argv: list[str]) -> int:
+    invoked = Path(sys.argv[0]).name
+    if invoked in IMAGE_COMMANDS:
+        if not stamp_path(CACHE).is_file():
+            raise SystemExit(
+                f"no research image in {CACHE}; provision it with "
+                f"{Path(__file__).resolve()} fetch before running {invoked}"
+            )
+        home = str(Path.home())
+        argv = ["run", "--bind", f"{home}:{home}", "--", invoked, *argv]
     parser = argparse.ArgumentParser(prog="sage-image.py", description=__doc__.splitlines()[0])
     parser.add_argument("--cache", type=Path, default=CACHE)
     parser.add_argument("--image", default=IMAGE)
@@ -411,6 +413,7 @@ def main(argv: list[str]) -> int:
     commands.add_parser("fetch", help="fetch and unpack the image")
     commands.add_parser("info", help="print the digests the cache was unpacked from")
     commands.add_parser("check", help="run the image's research environment check")
+    commands.add_parser("install-launchers", help="link sage, lean, lake and elan into ~/.local/bin")
     run = commands.add_parser("run", help="run a command inside the image")
     run.add_argument("--bind", action="append", default=[], metavar="SRC[:DEST]", help="mount SRC at DEST (default: its own path)")
     run.add_argument("--env", action="append", default=[], metavar="KEY=VALUE")
@@ -420,6 +423,25 @@ def main(argv: list[str]) -> int:
         rest = rest[1:]
     if options.command == "run" and not rest:
         parser.error("run needs a command after --")
+
+    if options.command == "install-launchers":
+        if (
+            rest or options.rootfs or options.cache != CACHE
+            or options.image != IMAGE or options.reference != REFERENCE or options.digest
+        ):
+            parser.error("install-launchers uses the default image cache and takes no arguments")
+        source = Path(__file__).resolve()
+        directory = Path.home() / ".local" / "bin"
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in IMAGE_COMMANDS:
+            target = directory / name
+            if target.exists() or target.is_symlink():
+                if target.is_symlink() and target.resolve() == source:
+                    continue
+                raise SystemExit(f"refusing to replace an existing command: {target}")
+            target.symlink_to(source)
+        print(f"Research image commands installed in {directory}")
+        return 0
 
     record: dict = {}
     if options.rootfs:
@@ -434,7 +456,13 @@ def main(argv: list[str]) -> int:
                 raise SystemExit(f"no image unpacked in {options.cache}; run fetch first")
         else:
             if options.command == "fetch" or not stamp_path(options.cache).exists():
-                record = unpack(options.cache, options.image, options.reference, options.digest)
+                options.cache.mkdir(parents=True, exist_ok=True)
+                with (options.cache / "image.lock").open("a") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        raise SystemExit(f"another fetch is updating {options.cache}") from None
+                    record = unpack(options.cache, options.image, options.reference, options.digest)
             else:
                 record = read_stamp(options.cache) or {}
             if options.digest and record.get("manifest") != options.digest:

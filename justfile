@@ -1,8 +1,11 @@
+[private]
 default:
     @just --list
 
+[private]
 research-environment-sync: research-environment-venv research-environment-sage research-environment-repositories research-environment-lean research-environment-math research-environment-pip-check
 
+[private]
 research-environment-venv:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -19,7 +22,8 @@ research-environment-venv:
     done
     uv sync --python "${sage_python_version}" --frozen --inexact --no-install-project --group research-environment --group research-environment-tests "${reinstall[@]}"
 
-research-environment-sage:
+[private]
+research-environment-sage math="auto":
     #!/usr/bin/env bash
     set -euo pipefail
     sage_root="{{justfile_directory()}}"
@@ -39,15 +43,22 @@ research-environment-sage:
         -Dbuildtype=release -Db_ndebug=if-release -Db_vscrt=md --default-library=static
         "--native-file=${native_file}"
         --prefix "${sage_environment}" -Dpython.install_env=prefix
+        "-Dc_args=-I${sage_environment}/include"
+        "-Dcpp_args=-I${sage_environment}/include"
+        "-Dc_link_args=-L${sage_environment}/lib"
+        "-Dcpp_link_args=-L${sage_environment}/lib"
     )
-    if [ ! -f "${sage_build_path}/meson-private/coredata.dat" ]; then
-        meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}"
-    else
-        meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}" --clearcache --reconfigure
+    if [ "{{math}}" = enabled ]; then
+        setup_arguments+=(-Dsirocco=enabled -Dmcqd=enabled -Dtdlib=enabled -Dmeataxe=enabled)
     fi
+    if [ -f "${sage_build_path}/meson-private/coredata.dat" ]; then
+        setup_arguments+=(--reconfigure --clearcache)
+    fi
+    meson setup "${sage_root}" "${sage_build_path}" "${setup_arguments[@]}"
     meson compile -C "${sage_build_path}"
     meson install -C "${sage_build_path}"
 
+[private]
 research-environment-repositories:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -58,6 +69,7 @@ research-environment-repositories:
     export REPOSITORIES_ROOT=/repos
     docker/install-research-repositories.sh
 
+[private]
 research-environment-lean:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -71,11 +83,13 @@ research-environment-lean:
     export PYTHON="${sage_root}/.venv/bin/python"
     "${sage_root}/docker/provision-lean-packages.sh" /repos
 
+[private]
 research-environment-math:
     bash docker/provision-math-packages.sh
-    just research-environment-sage
+    just research-environment-sage enabled
     /sage/.venv/bin/python -m pytest docker/test_math_environment.py
 
+[private]
 research-environment-pip-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -84,8 +98,22 @@ research-environment-pip-check:
     uv pip check --python "${sage_root}/.venv/bin/python"
 
 
+[private]
 test-commit:
     @just -f ~/ai-review-ci/justfiles/sage.just -d . test-commit
 
+[private]
 test-push:
     @just -f ~/ai-review-ci/justfiles/sage.just -d . test-push
+
+[doc("Install or refresh the OpenMath OS worker tools.")]
+[private]
+setup-openmath-os:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! -e "$HOME/ai/.git" ]]; then
+        git clone --depth 1 --single-branch --branch main https://github.com/dzackgarza/ai.git "$HOME/ai"
+    else
+        git -C "$HOME/ai" pull --ff-only
+    fi
+    REPO="$HOME/ai" just -f "$HOME/ai/justfile" setup-openmath-os

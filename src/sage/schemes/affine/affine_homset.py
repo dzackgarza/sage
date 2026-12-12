@@ -21,16 +21,19 @@ AUTHORS:
 - William Stein (2006): initial version.
 
 - Ben Hutz (2018): add numerical point support
+
+COPYRIGHT:
+
+- 2006 William Stein <wstein@gmail.com>
+
+LICENSE:
+
+Distributed under the terms of the GNU General Public License (GPL)
+as published by the Free Software Foundation; either version 2 of
+the License, or (at your option) any later version.
+http://www.gnu.org/licenses/
 """
 
-# *****************************************************************************
-#        Copyright (C) 2006 William Stein <wstein@gmail.com>
-#
-#   Distributed under the terms of the GNU General Public License (GPL)
-#   as published by the Free Software Foundation; either version 2 of
-#   the License, or (at your option) any later version.
-#                   http://www.gnu.org/licenses/
-# *****************************************************************************
 
 from copy import copy
 
@@ -44,9 +47,6 @@ from sage.rings.polynomial.polynomial_ring_constructor import PolynomialRing
 from sage.schemes.generic.homset import SchemeHomset_points, SchemeHomset_generic
 
 
-# *******************************************************************
-#  Affine varieties
-# *******************************************************************
 
 class SchemeHomset_points_spec(SchemeHomset_generic):
     """
@@ -136,9 +136,6 @@ class SchemeHomset_polynomial_affine_space(SchemeHomset_generic):
         raise TypeError("identity map is only defined for endomorphisms")
 
 
-# *******************************************************************
-#  Affine varieties
-# *******************************************************************
 
 class SchemeHomset_points_affine(SchemeHomset_points):
     """
@@ -268,34 +265,25 @@ class SchemeHomset_points_affine(SchemeHomset_points):
                     raise ValueError("tolerance must be positive")
             else:
                 numerical = False
-            # Then X must be a subscheme
             dim_ideal = X.defining_ideal().dimension()
-            if dim_ideal < 0:  # no points
+            if dim_ideal < 0:
                 return []
-            if dim_ideal == 0:  # if X zero-dimensional
+            if dim_ideal == 0:
                 rat_points = []
                 AS = X.ambient_space()
                 N = AS.dimension_relative()
                 BR = X.base_ring()
-                # need a lexicographic ordering for elimination
                 R = PolynomialRing(BR, N, AS.gens(), order='lex')
                 I = R.ideal(X.defining_polynomials())
                 I0 = R.ideal(0)
-                # Determine the points through elimination
-                # This is much faster than using the I.variety() function on each affine chart.
                 G = I.groebner_basis()
                 if G != [1]:
                     P = {}
                     points = [P]
-                    # work backwards from solving each equation for the possible
-                    # values of the next coordinate
                     for i in range(len(G) - 1, -1, -1):
                         new_points = []
                         good = 0
                         for P in points:
-                            # substitute in our dictionary entry that has the values
-                            # of coordinates known so far. This results in a single
-                            # variable polynomial (by elimination)
                             L = G[i].substitute(P)
                             if R(L).degree() > 0:
                                 if numerical:
@@ -307,15 +295,11 @@ class SchemeHomset_points_affine(SchemeHomset_points):
                                         good = 1
                                 else:
                                     L = L.factor()
-                                # the linear factors give the possible rational values of
-                                # this coordinate
                                     for pol, pow in L:
                                         if pol.degree() == 1 and len(pol.variables()) == 1:
                                             good = 1
                                             r = pol.variables()[0]
                                             varindex = R.gens().index(r)
-                                            # add this coordinates information to
-                                            # each dictionary entry
                                             P.update({R.gen(varindex):
                                                       -pol.constant_coefficient() / pol.monomial_coefficient(r)})
                                             new_points.append(copy(P))
@@ -324,9 +308,6 @@ class SchemeHomset_points_affine(SchemeHomset_points):
                                 good = 1
                         if good:
                             points = new_points
-                    # the dictionary entries now have values for all coordinates
-                    # they are the rational solutions to the equations
-                    # make them into affine points
                     for i in range(len(points)):
                         if numerical:
                             if len(points[i]) == N:
@@ -402,14 +383,15 @@ class SchemeHomset_points_affine(SchemeHomset_points):
 
             sage: A.<x,y> = AffineSpace(QQ, 2)
             sage: X = A.subscheme([y^2 - x^2 - 3*x, x^2 - 10*y])
-            sage: len(X(QQ).numerical_points(F=ComplexField(100)))                      # needs sage.libs.singular
+            sage: len(X(QQ).numerical_points(F=CDF))                                    # needs sage.libs.singular
             4
 
-        ::
+        We use a higher-precision field for this higher-degree system and
+        the requested tolerance::
 
             sage: A.<x1, x2> = AffineSpace(QQ, 2)
             sage: E = A.subscheme([30*x1^100 + 1000*x2^2 + 2000*x1*x2 + 1, x1 + x2])
-            sage: len(E(A.base_ring()).numerical_points(F=CDF, zero_tolerance=1e-9))    # needs sage.libs.singular
+            sage: len(E(A.base_ring()).numerical_points(F=ComplexField(100), zero_tolerance=1e-9))  # needs sage.libs.singular
             100
 
         TESTS::
@@ -441,14 +423,12 @@ class SchemeHomset_points_affine(SchemeHomset_points):
 
         AA = X.ambient_space().change_ring(F)
         if not isinstance(X, AffineSpace_generic) and X.base_ring() in Fields():
-            # Then X must be a subscheme
             dim_ideal = X.defining_ideal().dimension()
-            if dim_ideal != 0:  # no points
+            if dim_ideal != 0:
                 return []
         else:
             return []
 
-        # if X zero-dimensional
         from sage.rings.real_mpfr import RR
         zero_tol = RR(kwds.pop('zero_tolerance', 10**(-10)))
         if zero_tol <= 0:
@@ -457,26 +437,18 @@ class SchemeHomset_points_affine(SchemeHomset_points):
         PS = X.ambient_space()
         N = PS.dimension_relative()
         BR = X.base_ring()
-        # need a lexicographic ordering for elimination
         R = PolynomialRing(BR, N, PS.gens(), order='lex')
         RF = R.change_ring(F)
         I = R.ideal(X.defining_polynomials())
-        # Determine the points through elimination This is much faster
-        # than using the I.variety() function on each affine chart.
         G = I.groebner_basis()
         G = [RF(g) for g in G]
         if G != [1]:
             P = {}
             points = [P]
-            # work backwards from solving each equation for the possible
-            # values of the next coordinate
             for g in reversed(G):
                 new_points = []
                 good = False
                 for P in points:
-                    # substitute in our dictionary entry that has the
-                    # values of coordinates known so far. This results
-                    # in a single variable polynomial (by elimination)
                     L = g.substitute(P)
                     if len(RF(L).variables()) == 1:
                         r = L.variables()[0]
@@ -492,9 +464,6 @@ class SchemeHomset_points_affine(SchemeHomset_points):
                         good = True
                 if good:
                     points = new_points
-            # the dictionary entries now have values for all
-            # coordinates they are the rational solutions to the
-            # equations make them into affine points
             polys = [g.change_ring(F) for g in X.defining_polynomials()]
             for P in points:
                 if len(P) == N:

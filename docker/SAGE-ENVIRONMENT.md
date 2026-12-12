@@ -71,6 +71,19 @@ docker/sage-image.py run -- sage -c 'print(ZZ(2)**10)'
 docker/sage-image.py run -- /sage/.venv/bin/python -m pytest tests/
 ```
 
+Install ordinary commands from the same runner:
+
+```sh
+docker/sage-image.py install-launchers
+```
+
+This links `sage`, `lean`, `lake` and `elan` into `~/.local/bin`. Each command
+uses the recorded image in the default cache, with the host home directory
+bound at its original path so absolute project paths remain available.
+Provision that cache with `fetch` after establishing enough disk space for the
+unpacked image and its largest compressed layer. The OpenMath setup recipe
+installs these links from the owned Sage checkout.
+
 `check` runs the environment check of the image, which its build runs too:
 
 ```sh
@@ -101,6 +114,12 @@ Requirements, both checked before anything runs:
   script and the image workflow never change a sysctl or an AppArmor profile;
   such a host is reported as unsupported, and the image runs there through
   Docker or as a CI job container instead.
+
+`fetch` requires `curl` (`apt install curl`, `dnf install curl`). A transfer
+that stays below 64 KiB/s for 60 seconds returns to the existing three-attempt
+retry loop; every completed layer still has its full digest verified.
+Filesystem extraction errors stop the fetch with the affected path and errno.
+The completed-layer record stays at the prior layer; no image stamp is retained.
 
 `fetch` unpacks layers the image is published with, and those are zstd-compressed
 (the build passes `compression=zstd`): it needs the `zstd` binary

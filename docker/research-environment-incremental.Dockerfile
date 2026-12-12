@@ -5,6 +5,8 @@ ENV JULIA_CPU_TARGET=generic
 ENV PKG_CONFIG_PATH=/sage/.venv/lib/pkgconfig
 ENV NORMALIZ_LOCAL_DIR=/sage/.venv
 
+COPY build /sage/build
+COPY .upstream.d /sage/.upstream.d
 COPY pyproject.toml uv.lock justfile /sage/
 
 ENV CCACHE_DIR=/ccache
@@ -46,9 +48,9 @@ RUN --mount=type=cache,target=/ccache \
     echo "mathlib head is resolved during Lean provisioning" \
  && just research-environment-venv
 COPY meson.build meson.options conftest.py configure.ac VERSION.txt tox.ini /sage/
-COPY tools/bootstrap-docs.py /sage/tools/bootstrap-docs.py
 COPY src /sage/src
 COPY subprojects /sage/subprojects
+COPY tools /sage/tools
 RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
 COPY docker/install-research-repositories.sh /sage/docker/
@@ -59,7 +61,7 @@ RUN --mount=type=cache,target=/ccache just research-environment-lean \
  && rm -rf /root/.cache/mathlib
 COPY docker/provision-math-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache bash docker/provision-math-packages.sh
-RUN --mount=type=cache,target=/ccache CPATH=/sage/.venv/include just research-environment-sage
+RUN --mount=type=cache,target=/ccache just research-environment-sage enabled
 COPY docker/test_math_environment.py /sage/docker/
 RUN /sage/.venv/bin/python -m pytest docker/test_math_environment.py
 RUN --mount=type=cache,target=/ccache \

@@ -77,14 +77,17 @@ AUTHORS:
 - William E. Mahaney (2026): computing duals of prime degree separable isogenies via pushforward.
 
 - Lorenz Panny (2026): :func:`normalized_model`
+
+COPYRIGHT:
+
+- 2009 Daniel Shumow <shumow@gmail.com>
+
+LICENSE:
+
+Distributed under the terms of the GNU General Public License (GPL)
+https://www.gnu.org/licenses/
 """
 
-# ****************************************************************************
-#       Copyright (C) 2009 Daniel Shumow <shumow@gmail.com>
-#
-#  Distributed under the terms of the GNU General Public License (GPL)
-#                  https://www.gnu.org/licenses/
-# ****************************************************************************
 
 from copy import copy, deepcopy
 
@@ -104,10 +107,6 @@ from sage.schemes.elliptic_curves.ell_generic import EllipticCurve_generic
 from sage.schemes.elliptic_curves.weierstrass_morphism \
     import WeierstrassIsomorphism, _isomorphisms, baseWI, negation_morphism
 
-#
-# Private function for parsing input to determine the type of
-# algorithm
-#
 
 
 def _isogeny_determine_algorithm(E, kernel):
@@ -172,8 +171,6 @@ def _isogeny_determine_algorithm(E, kernel):
         return "kohel"
 
     if kernel_is_list and kernel[0] in E:
-        # note that if kernel[0] is on an extension of E this
-        # condition will be false
         return "velu"
 
     raise ValueError("invalid parameters to EllipticCurveIsogeny constructor")
@@ -222,8 +219,6 @@ def isogeny_codomain_from_kernel(E, kernel):
     algorithm = _isogeny_determine_algorithm(E, kernel)
 
     if algorithm == 'velu':
-        # if we are using Velu's formula, just instantiate the isogeny
-        # and return the codomain
         return E.isogeny(kernel).codomain()
 
     if algorithm == 'kohel':
@@ -441,7 +436,6 @@ def compute_codomain_kohel(E, kernel):
 
     This function uses the formulas of Section 2.4 of [Koh1996]_.
     """
-    # First set up the polynomial ring
     base_field = E.base_ring()
     poly_ring = PolynomialRing(base_field,'x')
 
@@ -450,10 +444,9 @@ def compute_codomain_kohel(E, kernel):
     except TypeError:
         raise ValueError("invalid input to compute_codomain_kohel")
 
-    # next determine the even / odd part of the isogeny
     psi_2tor = two_torsion_part(E, psi)
 
-    if psi_2tor.degree() != 0: # even degree case
+    if psi_2tor.degree() != 0:
 
         psi_quo = psi//psi_2tor
 
@@ -464,23 +457,21 @@ def compute_codomain_kohel(E, kernel):
 
         n = psi_2tor.degree()
 
-        if n == 1: # degree divisible exactly by 2
+        if n == 1:
 
             a1, a2, a3, a4, a6 = E.a_invariants()
 
             x0 = -psi_2tor.constant_coefficient()
 
-            # determine y0
             if base_field.characteristic() == 2:
                 y0 = (x0**3 + a2*x0**2 + a4*x0 + a6).sqrt()
             else:
                 y0 = -(a1*x0 + a3)/2
 
-            # now (x0,y0) is the 2-torsion point in the kernel
 
             v, w = compute_vw_kohel_even_deg1(x0, y0, a1, a2, a4)
 
-        elif n == 3:  # psi_2tor is the full 2-division polynomial
+        elif n == 3:
 
             b2, b4, _, _ = E.b_invariants()
 
@@ -490,7 +481,7 @@ def compute_codomain_kohel(E, kernel):
 
             v, w = compute_vw_kohel_even_deg3(b2, b4, s1, s2, s3)
 
-    else:  # odd degree case
+    else:
 
         n = psi.degree()
 
@@ -500,7 +491,6 @@ def compute_codomain_kohel(E, kernel):
         s2 = psi[n - 2] if n >= 2 else 0
         s3 = -psi[n - 3] if n >= 3 else 0
 
-        # initializing these allows us to calculate E2.
         v, w = compute_vw_kohel_odd(b2, b4, b6, s1, s2, s3, n)
 
     return compute_codomain_formula(E, v, w)
@@ -533,7 +523,7 @@ def two_torsion_part(E, psi):
         sage: two_torsion_part(E, x + 13)
         x + 13
     """
-    x = psi.parent().gen() # NB psi is univariate but could be constant
+    x = psi.parent().gen()
     psi_2 = E.two_division_polynomial(x)
     return psi.gcd(psi_2)
 
@@ -674,7 +664,6 @@ def _construct_isogeny(E, kernel=None, codomain=None, degree=None, model=None, c
     if not isinstance(E, EllipticCurve_generic):
         raise ValueError("given E is not an elliptic curve")
 
-    # if the kernel is None, calculate the kernel polynomial
     if kernel is None:
         if codomain is None:
             raise ValueError("at least one of kernel or codomain must be given")
@@ -703,7 +692,7 @@ def _construct_isogeny(E, kernel=None, codomain=None, degree=None, model=None, c
         from sage.schemes.elliptic_curves.ell_field import compute_model
         codomain = compute_model(oldE2, model)
 
-    else:  # codomain is not None
+    else:
         if not isinstance(codomain, EllipticCurve_generic):
             raise ValueError("given codomain is not an elliptic curve")
 
@@ -1104,13 +1093,7 @@ class EllipticCurveIsogeny(EllipticCurveHom):
               over Rational function field in t over Rational Field
     """
 
-    ####################
-    # member variables
-    ####################
 
-    #
-    # variables common to all algorithms
-    #
     _domain = None
     _codomain = None
 
@@ -1120,58 +1103,32 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
     __check = None
 
-    #
-    # post-isomorphism
-    #
     __post_isomorphism = None
     __posti_ratl_maps = None
 
-    #
-    # algebraic structs
-    #
     __base_field = None
-    __poly_ring = None # univariate in x over __base_field
-    __mpoly_ring = None # __base_field[x][y], internal use only
+    __poly_ring = None
+    __mpoly_ring = None
 
-    #
-    # Rational Maps
-    #
     __ratl_maps = None
 
-    #
-    # The dual
-    #
     __dual = None
 
-    #
-    # Kernel Data
-    #
 
-    __kernel_list = None  # list of elements in the kernel
+    __kernel_list = None
 
-    __kernel_polynomial = None # polynomial with roots at x values for x-coordinate of points in the kernel
+    __kernel_polynomial = None
 
-    #
-    # member variables common to Velu's formula
-    #
 
-    # a full set of representatives of the kernel subgroup modulo negation
     __kernel_mod_sign = None
 
-    # variables used in Velu's formula (as well as Kohel's variant)
     __v = None
     __w = None
 
-    #
-    # member variables specific to Kohel's algorithm.
-    #
-    __psi = None # psi polynomial
-    __phi = None # phi polynomial
-    __omega = None # omega polynomial, an element of k[x][y]
+    __psi = None
+    __phi = None
+    __omega = None
 
-    #
-    # Python Special Functions
-    #
 
     def __init__(self, E, kernel, codomain=None, degree=None, model=None, check=True):
         r"""
@@ -1221,8 +1178,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             raise ValueError("given E is not an elliptic curve")
 
         if not isinstance(kernel, list) and kernel in E:
-            # a single point was given, we put it in a list
-            # the first condition assures that [1,1] is treated as x+1
             kernel = [kernel]
 
         self.__check = check
@@ -1237,7 +1192,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             from sage.misc.superseded import deprecation
             deprecation(42363, f"the 'model' argument to the EllipticCurveIsogeny constructor is deprecated; use E.isogeny(..., codomain={model!r}, ...) instead of EllipticCurveIsogeny(E, ..., model={model!r}, ...)")
 
-        # if the kernel is None and the codomain isn't, calculate the kernel polynomial
         if kernel is None and codomain is not None:
 
             if degree is None:
@@ -1431,14 +1385,11 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         else:
             raise NotImplementedError
 
-        # the intermediate functions return the empty tuple ()
-        # if the input point is in the kernel
         if outP == ():
             return self._codomain(0)
 
         xP, yP = outP
 
-        # if there is a post-isomorphism, apply it
         if self.__post_isomorphism is not None:
             yP = self.__posti_ratl_maps[1](xP, yP)
             xP = self.__posti_ratl_maps[0](xP)
@@ -1447,12 +1398,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         if hasattr(P, '_order'):
             if P.has_infinite_order() or P._order.gcd(self._degree).is_one():
                 Q._order = P._order
-            # TODO: For non-coprime degree, the order of the point
-            # may get reduced by a divisor of the degree when passing
-            # through the isogeny. We could run something along the
-            # lines of order_from_multiple() to determine the new
-            # order, but this probably shouldn't happen by default
-            # as it'll be detrimental to performance in some cases.
         return Q
 
     def __getitem__(self, i):
@@ -1596,9 +1541,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         output._set_post_isomorphism(negation_morphism(output._codomain))
         return output
 
-    #
-    # Sage Special Functions
-    #
 
     def _repr_(self):
         r"""
@@ -1641,9 +1583,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         fx,fy = self.rational_maps()
         return fr'\left( {fx._latex_()} , {fy._latex_()} \right)'
 
-    ###########################
-    # Private Common Functions
-    ###########################
 
     def __clear_cached_values(self):
         r"""
@@ -1763,8 +1702,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         self.__base_field = E.base_ring()
         self.__poly_ring = PolynomialRing(self.__base_field, ['x'])
         self.__mpoly_ring = PolynomialRing(self.__poly_ring, ['y'])
-        # The fraction fields are implicitly part of the public API, being the parents
-        # of the rational maps.
         self.__xfield = FractionField(self.__poly_ring)
         self.__xyfield = FractionField(PolynomialRing(self.__base_field, ['x', 'y']))
 
@@ -1839,13 +1776,11 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
         else:
             X_map, Y_map = precomputed_maps
-            # cannot coerce directly in xfield for some reason
             X_map = self.__poly_ring(X_map.numerator()) \
                     / self.__poly_ring(X_map.denominator())
 
         if self.__posti_ratl_maps is not None:
             posti_X_map, posti_Y_map = self.__posti_ratl_maps
-            # Do not reverse the order here!
             Y_map = posti_Y_map([X_map, Y_map])
             X_map = posti_X_map(X_map)
 
@@ -1893,7 +1828,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         self._codomain = codomain
         self.__post_isomorphism = isomorphism
 
-        # calculate the isomorphism as a rational map.
 
         u, r, s, t = (self.__base_field(c) for c in isomorphism.tuple())
         uinv = 1/u
@@ -1964,7 +1898,7 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             from sage.schemes.elliptic_curves.ell_field import compute_model
             codomain = compute_model(oldE2, model)
 
-        else:  # codomain is not None
+        else:
             if not isinstance(codomain, EllipticCurve_generic):
                 raise ValueError("given codomain is not an elliptic curve")
 
@@ -1974,13 +1908,7 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         post_isom = oldE2.isomorphism_to(codomain)
         self.__set_post_isomorphism(codomain, post_isom)
 
-    ###########################
-    # Velu's Formula Functions
-    ###########################
 
-    #
-    # Setup function for Velu's formula
-    #
 
     def __init_from_kernel_gens(self, kernel_gens):
         r"""
@@ -2022,17 +1950,12 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         self.__kernel_mod_sign = {}
         self.__v = self.__w = 0
 
-        self._kernel_gens = tuple(kernel_gens)  # cache for .kernel_gens()
+        self._kernel_gens = tuple(kernel_gens)
 
-        # Fast path: The kernel is given by a single generating point.
         if len(kernel_gens) == 1 and kernel_gens[0]:
             self.__init_from_kernel_point(kernel_gens[0])
             return
 
-        # Compute a list of points in the subgroup generated by the
-        # points in kernel_gens.  This is very naive: when finite
-        # subgroups are implemented better, this could be simplified,
-        # but it won't speed things up too much.
 
         def all_multiples(itr, terminal):
             mult_list = [terminal]
@@ -2051,9 +1974,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         self.__kernel_list = list(kernel_set)
         self.__init_from_kernel_list()
 
-    #
-    # Precompute the values in Velu's Formula.
-    #
     def __update_kernel_data(self, xQ, yQ):
         r"""
         Internal helper function to update some data coming from the
@@ -2077,9 +1997,9 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
         uQ = gyQ**2
 
-        if 2*yQ == -a1*xQ - a3: # Q is 2-torsion
+        if 2*yQ == -a1*xQ - a3:
             vQ = gxQ
-        else:                   # Q is not 2-torsion
+        else:
             vQ = 2*gxQ - a1*gyQ
 
         self.__kernel_mod_sign[xQ] = yQ, gxQ, gyQ, vQ, uQ
@@ -2157,9 +2077,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
             self.__update_kernel_data(xQ, yQ)
 
-    #
-    # Velu's formula computing the codomain curve
-    #
     def __compute_codomain_via_velu(self):
         r"""
         Private function that computes the codomain via Vélu's
@@ -2220,8 +2137,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         tY1 = vQ*(a1*t1 + y - yQ)
         tY2 = a1*uQ - gxQ*gyQ
 
-        # Without this explicit coercion, tY ends up in K(x)[y]
-        # instead of K(x,y), and trouble ensues!
         F = FractionField(y.parent())
         tY = tY0*F(inv_t1_3) + (tY1 + tY2)*F(inv_t1_2)
 
@@ -2250,7 +2165,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             sage: phi._EllipticCurveIsogeny__compute_via_velu_numeric(F(-1), F(0))
             (0, 0)
         """
-        # first check if the point is in the kernel
         if xP in self.__kernel_mod_sign:
             return ()
 
@@ -2359,13 +2273,10 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         poly_ring, x = self.__poly_ring.objgen()
 
         from sage.misc.misc_c import prod
-        psi = prod([x - xQ for xQ in self.__kernel_mod_sign.keys()])  # building the list is not redundant; this is slightly faster
+        psi = prod([x - xQ for xQ in self.__kernel_mod_sign.keys()])
 
         self.__kernel_polynomial = poly_ring(psi)
 
-    ###################################
-    # Kohel's Variant of Velu's Formula
-    ###################################
 
     def __init_from_kernel_polynomial(self, kernel_polynomial):
         r"""
@@ -2396,8 +2307,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         poly_ring = self.__poly_ring
         E = self._domain
 
-        # Convert to a univariate polynomial, even if it had a
-        # bivariate parent, or was given as a list:
         psi = poly_ring(kernel_polynomial)
 
         self.__kernel_polynomial = psi
@@ -2405,12 +2314,9 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         if psi.leading_coefficient() != 1:
             raise ValueError("given kernel polynomial is not monic")
 
-        #
-        # Determine if kernel polynomial is entirely 2-torsion
-        #
         psi_G = two_torsion_part(E, psi).monic()
 
-        if psi_G.degree() != 0: # even degree case
+        if psi_G.degree() != 0:
 
             psi_quo = psi//psi_G
 
@@ -2422,24 +2328,15 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
             phi, omega, v, w, _, d = self.__init_even_kernel_polynomial(E, psi_G)
 
-        else: # odd degree case
+        else:
 
             phi, omega, v, w, _, d = self.__init_odd_kernel_polynomial(E, psi)
 
-        #
-        # Set up the necessary instance variables
-        #
 
         self.__kernel_polynomial = psi
 
-        self._degree = Integer(d)  # degree of the isogeny
+        self._degree = Integer(d)
 
-        # As a rational map, the isogeny maps (x,y) to (X,Y), where
-        # X=phi(x)/psi(x)^2 and Y=omega(x,y)/psi(x)^3.  Both phi and
-        # psi are univariate polynomials in x, while omega is a
-        # bivariate polynomial in x, y.  The names are compatible so
-        # that univariate polynomials automatically coerce into the
-        # bivariate polynomial ring.
 
         self.__psi = psi
         self.__phi = phi
@@ -2514,12 +2411,11 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             sage: phi._EllipticCurveIsogeny__init_even_kernel_polynomial(E,psig)
             (x^7 + 5*x^6 + 2*x^5 + 6*x^4 + 3*x^3 + 5*x^2 + 6*x + 3, (x^9 + 4*x^8 + 2*x^7 + 4*x^3 + 2*x^2 + x + 6)*y, 1, 6, 3, 4)
         """
-        # check if the polynomial really divides the two_torsion_polynomial
         if self.__check and E.division_polynomial(2, x=self.__poly_ring.gen()) % psi_G != 0:
             raise ValueError(f"the polynomial {psi_G} does not define a finite subgroup of {E}")
 
-        n = psi_G.degree() # 1 or 3
-        d = n+1            # 2 or 4
+        n = psi_G.degree()
+        d = n+1
 
         a1, a2, a3, a4, a6 = E.a_invariants()
         b2, b4, _, _ = E.b_invariants()
@@ -2529,7 +2425,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         if n == 1:
             x0 = -psi_G.constant_coefficient()
 
-            # determine y0
             if self.__base_field.characteristic() == 2:
                 y0 = (x0**3 + a2*x0**2 + a4*x0 + a6).sqrt()
             else:
@@ -2634,7 +2529,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         n = psi.degree()
         d = 2*n + 1
 
-        # check if the polynomial really divides the torsion polynomial :
         if self.__check:
             from .isogeny_small_degree import is_kernel_polynomial
             if not is_kernel_polynomial(E, d, psi):
@@ -2650,10 +2544,8 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         if 3 <= n:
             s3 = -psi[n-3]
 
-        # initializing these allows us to calculate E2.
         v, w = compute_vw_kohel_odd(b2, b4, b6, s1, s2, s3, n)
 
-        # initialize the polynomial temporary variables
 
         psi_pr = psi.derivative()
         psi_prpr = psi_pr.derivative()
@@ -2672,9 +2564,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
         return phi, omega, v, w, n, d
 
-    #
-    # This is the fast omega computation that works when characteristic is not 2
-    #
     def __compute_omega_fast(self, E, psi, psi_pr, phi, phi_pr):
         r"""
         Return omega from phi, psi and their derivatives, used when
@@ -2721,9 +2610,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
         psi_2 = 2*y + a1*x + a3
 
-        # The formula in Kohel's thesis has some typos:
-        # Notably, the first plus sign should be a minus
-        # as it is below.
         return phi_pr*psi*psi_2/2 - phi*psi_pr*psi_2 - (a1*phi + a3*psi**2)*psi/2
 
     def __compute_omega_general(self, E, psi, psi_pr, phi, phi_pr):
@@ -2795,11 +2681,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         psi_prpr = 0
         cur_x_pow = 1
 
-        # Note: we now get the "derivatives" of psi
-        # these are not actually the derivatives
-        # furthermore, the formulas in Kohel's
-        # thesis are wrong, the correct formulas
-        # are coded below
 
         from sage.arith.misc import binomial
 
@@ -2846,7 +2727,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             sage: phi._EllipticCurveIsogeny__compute_via_kohel_numeric(1, 1)
             ()
         """
-        # first check if the point is in the kernel
         if self.__kernel_polynomial(xP) == 0:
             return ()
 
@@ -2901,9 +2781,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         y = self.__xyfield.gen(1)
         return self.__compute_via_kohel(x, y)
 
-    #
-    # Kohel's formula computing the codomain curve
-    #
     def __compute_codomain_via_kohel(self):
         r"""
         Private function that computes and initializes the codomain of
@@ -2923,9 +2800,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         """
         return compute_codomain_formula(self._domain, self.__v, self.__w)
 
-    #
-    # public isogeny methods
-    #
 
     def rational_maps(self):
         r"""
@@ -3323,6 +3197,20 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             sage: phi1_dual = phi1.dual(algorithm='pushforward')
             sage: phi2_dual = phi2.dual(algorithm='pushforward')
             sage: assert phi1_dual != phi2_dual
+
+        The dual of a separable isogeny of degree divisible by the
+        characteristic is correct on curves with automorphisms other
+        than `\pm 1`::
+
+            sage: from sage.schemes.elliptic_curves.hom_frobenius import EllipticCurveHom_frobenius
+            sage: for E in [EllipticCurve(GF(5), [1,0]), EllipticCurve(GF(7), [0,1])]:
+            ....:     phi = EllipticCurveHom_frobenius(E).dual().factors()[0]
+            ....:     d = phi.degree()
+            ....:     print(d, phi.is_separable(), len(E.automorphisms()),
+            ....:           phi.dual() * phi == phi.domain().scalar_multiplication(d),
+            ....:           phi * phi.dual() == phi.codomain().scalar_multiplication(d))
+            5 True 4 True True
+            7 True 6 True True
         """
         if self.__base_field.characteristic() in (2, 3):
             raise NotImplementedError("computation of dual isogenies not yet implemented in characteristics 2 and 3")
@@ -3334,11 +3222,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
         d = self._degree
 
         if algorithm == 'pushforward':
-            # TODO:
-            # Extra Features:
-            # Implement inseparable case.
-            # Implement composite degree cyclic case.
-            # Implement non-cyclic case.
             if F(d) == 0:
                 raise NotImplementedError("``pushforward`` method not implemented for inseparable isogenies")
             if not d.is_prime():
@@ -3366,8 +3249,7 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
             return E_prime.isogeny(pushforward_kernel_poly)
 
-        #General case:
-        if F(d) == 0:   # inseparable dual!
+        if F(d) == 0:
             p = F.characteristic()
             k = d.valuation(p)
 
@@ -3376,11 +3258,6 @@ class EllipticCurveIsogeny(EllipticCurveHom):
 
             dsep = d // p**k
             if dsep > 1:
-                #TODO: We could also use resultants here; this is much
-                # faster in some cases (but seems worse in general).
-                # Presumably there should be a wrapper function that
-                # decides on the fly which method to use.
-                # Eventually this should become a .separable_part() method.
 
                 f = self.kernel_polynomial()
 
@@ -3405,7 +3282,7 @@ class EllipticCurveIsogeny(EllipticCurveHom):
             from sage.schemes.elliptic_curves.hom import find_post_isomorphism
             mult = self._domain.scalar_multiplication(d)
             rhs = phi_hat * self
-            corr = find_post_isomorphism(mult, rhs)
+            corr = find_post_isomorphism(rhs, mult)
             self.__dual = corr * phi_hat
             return self.__dual
 
@@ -3544,10 +3421,6 @@ def compute_isogeny_bmss(E1, E2, l):
         sage: compute_isogeny_bmss(E1, E2, 2)
         x + 11
     """
-    # Original author of this function: Rémy Oudompheng.
-    # https://github.com/remyoudompheng/isogeny_weber/blob/64289127a337ac1bf258b711e02fea02b7df5275/isogeny_weber/isogenies.py#L272-L332
-    # Released under the MIT license: https://github.com/remyoudompheng/isogeny_weber/blob/64289127a337ac1bf258b711e02fea02b7df5275/LICENSE
-    # Slightly adjusted for inclusion in the Sage library.
     if E1.a1() or E1.a2() or E1.a3():
         raise ValueError('E1 must be a short Weierstrass curve')
     if E2.a1() or E2.a2() or E2.a3():
@@ -3556,21 +3429,14 @@ def compute_isogeny_bmss(E1, E2, l):
     if char != 0 and char < 4*l + 4:
         raise ValueError('characteristic must be at least 4*degree+4')
     Rx, x = E1.base_ring()["x"].objgen()
-    # Compute C = 1/(1 + Ax^4 + Bx^6) mod x^4l
     A, B = E1.a4(), E1.a6()
     C = (1 + A * x**4 + B * x**6).inverse_series_trunc(4 * l)
-    # Solve differential equation
-    # The number of terms doubles at each iteration.
-    # S'^2 = G(x,S) = (1 + A2 S^4 + B2 S^6) / (1 + Ax^4 + Bx^6)
-    # S = x + O(x^2)
     A2, B2 = E2.a4(), E2.a6()
     S = x + (A2 - A) / 10 * x**5 + (B2 - B) / 14 * x**7
     sprec = 8
     while sprec < 4 * l:
         assert sprec % 2 == 0
         sprec = min(sprec, 2 * l)
-        # s1 => s1 + x^k s2
-        # 2 s1' s2' - dG/dS(x, s1) s2 = G(x, s1) - s1'2
         s1 = S
         ds1 = s1.derivative()
         s1pows = [1, s1]
@@ -3578,23 +3444,18 @@ def compute_isogeny_bmss(E1, E2, l):
             s1pows.append(s1._mul_trunc_(s1pows[-1], 2 * sprec))
         GS = C * (1 + A2 * s1pows[4] + B2 * s1pows[6])
         dGS = C * (4 * A2 * s1pows[3] + 6 * B2 * s1pows[5])
-        # s2' = (dGS / 2s1') s2 + (G(x, s1) - s1'2) / (2s1')
         denom = (2 * ds1).inverse_series_trunc(2 * sprec)
         a = dGS._mul_trunc_(denom, 2 * sprec)
         b = (GS - ds1**2)._mul_trunc_(denom, 2 * sprec)
         s2 = a.add_bigoh(2 * sprec).solve_linear_de(prec=2 * sprec, b=b, f0=0)
         S = s1 + Rx(s2)
         sprec = 2 * sprec
-    # Reconstruct:
-    # S = x * T(x^2)
-    # Compute U = 1/T^2
-    # Reconstruct N(1/x) / D(1/x) = U
     T = Rx([S[2 * i + 1] for i in range(2 * l)])
     U = T._mul_trunc_(T, 2 * l).inverse_series_trunc(2 * l)
     _, Q = Rx(U).rational_reconstruction(x ** (2 * l), l, l)
     Q = Q.add_bigoh((l + 1) // 2)
     if not Q.is_square():
-        if True:  # XXX stopgap for #42043; to be fixed properly eventually
+        if True:
             return compute_isogeny_stark(E1, E2, l)
         raise ValueError(f"the two curves are not linked by a cyclic normalized isogeny of degree {l}")
     Q = Q.sqrt()
@@ -3602,7 +3463,7 @@ def compute_isogeny_bmss(E1, E2, l):
 
     ker = ker.monic().radical()
 
-    if True:  # XXX stopgap for #42043; to be fixed properly eventually
+    if True:
         if (E1.division_polynomial(l, x=Rx.quotient(ker).gen())
                 or not E1.isogeny_codomain(ker).is_isomorphic(E2)):
             return compute_isogeny_stark(E1, E2, l)
@@ -3712,10 +3573,9 @@ def compute_isogeny_stark(E1, E2, ell):
             return R.one()
         raise ValueError("the two curves are not linked by a cyclic normalized isogeny of degree 1")
 
-    wp1 = E1.weierstrass_p(prec=4*ell+4)  # [BMSS2006] claim 2*ell is enough, but it is not [M09]
+    wp1 = E1.weierstrass_p(prec=4*ell+4)
     wp2 = E2.weierstrass_p(prec=4*ell+4)
 
-    # viewed them as power series in Z = z^2
     Z = LaurentSeriesRing(K, 'Z').gen()
     pe1 = pe2 = 1/Z
     for i in range(2*ell + 1):
@@ -3743,7 +3603,7 @@ def compute_isogeny_stark(E1, E2, ell):
 
         if n == ell+1 or T == 0:
             if T == 0 or T.valuation() < 2:
-                if True:  #XXX stopgap for #42045; to be fixed properly eventually
+                if True:
                     return compute_isogeny_kernel_polynomial(E1, E2, ell, algorithm='bruteforce')
                 raise ValueError(f"the two curves are not linked by a cyclic normalized isogeny of degree {ell}")
             break
@@ -3860,17 +3720,12 @@ def compute_isogeny_kernel_polynomial(E1, E2, ell, algorithm=None):
     """
     if algorithm is None:
         char = E1.base_ring().characteristic()
-        # This could be 4l+4 according to Stark/BMSS alone, but
-        # weierstrass_p() currently only works for p-2 >= 4l+4.
         if char != 0 and char < 4*ell + 6:
-            # No good algorithm available... See :issue:`38481`.
             algorithm = 'bruteforce'
         else:
             algorithm = 'stark' if ell < 10 else 'bmss'
 
     if algorithm == 'bruteforce':
-        # This is a lazy workaround; there are better algorithms
-        # for most cases even when BMSS fails. See :issue:`38481`.
         for phi in E1.isogenies_degree(ell):
             for iso in phi.codomain().isomorphisms(E2):
                 if (iso * phi).scaling_factor().is_one():
@@ -4014,7 +3869,7 @@ def normalized_model(E, j_tilde, l, *, all=False):
     F = []
     for u in range(m + 1):
         F.append(binomial(m, u) * K(l)**(m-u) * j_prime**u * deriv(u, m-u)(j, j_tilde))
-    F.reverse()  # typo in paper: indexing of c_u is backwards
+    F.reverse()
     F = PolynomialRing(K, 't')(F)
 
     Es = []
@@ -4108,18 +3963,12 @@ def compute_intermediate_curves(E1, E2):
     if E1.base_ring().characteristic() in (2, 3):
         raise NotImplementedError("compute_intermediate_curves is only defined for characteristics not 2 or 3")
 
-    # We cannot just use
-    # E1w = E1.short_weierstrass_model()
-    # E2w = E2.short_weierstrass_model()
-    # as the resulting isomorphisms would not be normalised (u=1)
 
     c4, c6 = E1.c_invariants()
     E1w = EllipticCurve([0, 0, 0, -c4/48, -c6/864])
     c4, c6 = E2.c_invariants()
     E2w = EllipticCurve([0, 0, 0, -c4/48, -c6/864])
 
-    # We cannot even just use pre_iso = E1.isomorphism_to(E1w) since
-    # it may have u=-1; similarly for E2
 
     urst = [w for w in _isomorphisms(E1, E1w) if w[0] == 1][0]
     pre_iso = WeierstrassIsomorphism(E1, urst, E1w)
@@ -4225,7 +4074,6 @@ def compute_sequence_of_maps(E1, E2, ell):
 
     return pre_isom, post_isom, E1pr, E2pr, ker_poly
 
-# Utility functions for manipulating isogeny degree matrices
 
 
 def fill_isogeny_matrix(M):

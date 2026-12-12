@@ -1,46 +1,34 @@
 name: Homebrew bottles
 
 on:
-  push:
-    branches:
-      - master
-      - develop
-    paths-ignore:
-      - docker/**
-      - .github/workflows/research-*.yml
-      - justfile
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       sage_repository:
-        description: Optional repository containing the Sage changes (defaults to this repository)
         type: string
       sage_ref:
-        description: Optional branch, tag, commit, or refs/pull/NUMBER/head (defaults to the workflow commit)
         type: string
       suite:
-        description: Doctest suite (pytest tests always run)
-        default: smoke
-        type: choice
-        options:
-          - smoke
-          - all
+        type: string
+        default: all
       doctest_paths:
-        description: Optional space-separated paths under src/sage; overrides suite
         type: string
 
 permissions:
   contents: read
 
-# The dependency installation is shared by jobs on this persistent runner.
-concurrency:
-  group: homebrew-bottles-darwin-27
-  cancel-in-progress: false
-
 jobs:
   sagelib:
-    name: sagelib / darwin-27 / Python 3.14 / ${{ inputs.doctest_paths && 'selected paths' || inputs.suite || 'smoke' }}
-    runs-on: [self-hosted, macOS, ARM64, darwin-27]
+    name: sagelib / ${{ matrix.platform }} / Python 3.14 / ${{ inputs.doctest_paths && 'selected paths' || inputs.suite || 'all' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
+    concurrency:
+      group: homebrew-bottles-${{ matrix.platform }}${{ matrix.platform == 'linux-x86_64' && format('-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
     timeout-minutes: 240
     defaults:
       run:
@@ -53,17 +41,23 @@ jobs:
       PIP_DISABLE_PIP_VERSION_CHECK: 1
       MPLBACKEND: Agg
       SAGE_NUM_THREADS: 4
-      # Avoid multiplying the four workers by a BLAS/OpenMP thread pool.
       OMP_NUM_THREADS: 1
       OPENBLAS_NUM_THREADS: 1
       VECLIB_MAXIMUM_THREADS: 1
       MAKE: make -j4
       CI_JOBS: 4
-      CI_SUITE: ${{ inputs.suite || 'smoke' }}
+      CI_SUITE: ${{ inputs.suite || 'all' }}
       CI_DOCTEST_PATHS: ${{ inputs.doctest_paths }}
 
     steps:
-      # Keep the harness separate so it can test commits without this workflow.
+      - name: Make room for dependency bottles and the Sage build
+        if: runner.os == 'Linux'
+        uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: false
+          large-packages: false
+          swap-storage: false
+
       - name: Checkout CI harness
         uses: actions/checkout@v7
         with:
@@ -123,8 +117,8 @@ jobs:
         if: ${{ always() && env.CI_RUN_DIR != '' }}
         run: |
           for directory in meson-logs meson-info; do
-            if [[ -d "$CI_RUN_DIR/build/$directory" ]]; then
-              cp -R "$CI_RUN_DIR/build/$directory" "$CI_RESULTS/"
+            if [[ -d "$CI_SOURCE/builddir/$directory" ]]; then
+              cp -R "$CI_SOURCE/builddir/$directory" "$CI_RESULTS/"
             fi
           done
           git -C "$CI_SOURCE" status --short > "$CI_RESULTS/source-status.txt"
@@ -134,7 +128,7 @@ jobs:
             echo '### Homebrew sagelib build'
             echo "Sage commit: $(git -C "$CI_SOURCE" rev-parse HEAD)"
             echo
-            echo 'Runner: darwin-27; Python: 3.14; workers: 4.'
+            echo "Runner: $RUNNER_OS $RUNNER_ARCH; Python: 3.14; workers: $CI_JOBS."
             echo "Doctest selection: ${CI_DOCTEST_PATHS:-$CI_SUITE}."
             echo 'The artifact contains dependency versions, import provenance, and build/test logs.'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -143,13 +137,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: homebrew-darwin-27-${{ github.run_id }}-${{ github.run_attempt }}
+          name: homebrew-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.CI_RESULTS }}
           retention-days: 14
 
-      - name: Remove this run's venv and build directory
+      - name: Remove this run's directory
         if: ${{ always() && env.CI_RUN_DIR != '' }}
         run: |
-          # mktemp created this directory specifically for this run.
           [[ "$CI_RUN_DIR" == "$RUNNER_TEMP"/sage-homebrew.* ]]
           rm -rf -- "$CI_RUN_DIR"

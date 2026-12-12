@@ -22,28 +22,30 @@ TESTS::
     sage: matrix(GF(11), 2, 2, sparse=True)
     [0 0]
     [0 0]
+
+LICENSE:
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 2 of the License, or
+(at your option) any later version.
+
+https://www.gnu.org/licenses/
+
+See :issue:`34283` for the matrix imports. The unpickling overrides at
+the end of this module preserve Matrix_modn_dense and Matrix_integer_2x2.
 """
 
 from __future__ import annotations
 
 import operator
 
-
-
-
-
-
-
-
-
 import sys
 
-from sage.misc.lazy_import import lazy_import
+from sage.misc.lazy_import import LazyImport, lazy_import
 from sage.misc.persist import register_unpickle_override
 
 import sage.modules.free_module
-
-
 
 import sage.structure.coerce_actions
 from sage.categories.enumerated_sets import EnumeratedSets
@@ -51,6 +53,7 @@ from sage.categories.fields import Fields
 from sage.categories.monoids import Monoids
 from sage.categories.rings import Rings
 from sage.categories.semirings import Semirings
+from sage.features.meataxe import Meataxe
 from sage.misc import latex
 from sage.misc.lazy_attribute import lazy_attribute
 from sage.rings import integer
@@ -58,7 +61,8 @@ from sage.rings.finite_rings.finite_field_base import FiniteField
 from sage.structure.parent import Parent
 from sage.structure.unique_representation import UniqueRepresentation
 
-
+lazy_import('sage.matrix.matrix_gfpn_dense', ['Matrix_gfpn_dense'],
+            feature=Meataxe())
 lazy_import('sage.groups.matrix_gps.matrix_group', ['MatrixGroup_base'])
 lazy_import('sage.structure.sage_object', 'SageObject')
 
@@ -122,6 +126,8 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
         sage: get_matrix_class(CDF, 2, 3, False, 'numpy')                               # needs numpy sage.rings.complex_double
         <class 'sage.matrix.matrix_complex_double_dense.Matrix_complex_double_dense'>
 
+        sage: isinstance(get_matrix_class(GF(25,'x'), 4, 4, False, 'meataxe'), type)  # optional - meataxe, needs sage.rings.finite_rings
+        True
         sage: get_matrix_class(GF(25,'x'), 4, 4, False, 'meataxe')          # optional - meataxe, needs sage.rings.finite_rings
         <class 'sage.matrix.matrix_gfpn_dense.Matrix_gfpn_dense'>
         sage: get_matrix_class(IntegerModRing(3), 4, 4, False, 'meataxe')   # optional - meataxe
@@ -202,13 +208,25 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
         Traceback (most recent call last):
         ...
         ValueError: 'flint' matrices are only available over the integers, the rationals and Z/N with N < 2^64
+
+    IMPLEMENTATION:
+
+    The default implementation is selected before explicit requests and the
+    generic fallbacks. The characteristic-two cutoff 65536 is 2^16.
+
+    FLINT performs better for small dimensions and for some operations for
+    composite moduli. Approximate crossovers for square matrices against
+    modn_dense_float are 25 for multiplication and 75 for inverses.
+    Against modn_dense_double they are 100 for multiplication for n <= 24
+    bits and 25 for multiplication for n = 25 bits (an unusual crossover).
+    No cutoff where LinBox multiplication is better for n >= 26 bits or
+    where LinBox is better for inverses was found.
     """
     if isinstance(implementation, type):
         return implementation
 
     if not sparse:
         if implementation is None:
-
             if R is sage.rings.integer_ring.ZZ:
                 try:
                     from . import matrix_integer_dense
@@ -262,21 +280,11 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
                 if (not R.is_prime_field()) and R.order() < 256:
                     try:
                         from . import matrix_gfpn_dense
-
                         return matrix_gfpn_dense.Matrix_gfpn_dense
                     except ImportError:
                         pass
 
             if isinstance(R, sage.rings.abc.IntegerModRing):
-
-
-
-
-
-
-
-
-
 
 
 
@@ -313,7 +321,6 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
 
             if isinstance(R, sage.rings.abc.NumberField_cyclotomic):
                 from . import matrix_cyclo_dense
-
                 return matrix_cyclo_dense.Matrix_cyclo_dense
 
             try:
@@ -345,10 +352,7 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
             except ImportError:
                 pass
             else:
-                if (
-                    isinstance(R, polynomial_ring.PolynomialRing_generic)
-                    and R.base_ring() in _Fields
-                ):
+                if isinstance(R, polynomial_ring.PolynomialRing_generic) and R.base_ring() in _Fields:
                     try:
                         from . import matrix_polynomial_dense
                     except ImportError:
@@ -356,23 +360,14 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
                     else:
                         return matrix_polynomial_dense.Matrix_polynomial_dense
 
-                elif (
-                    isinstance(R, multi_polynomial_ring_base.MPolynomialRing_base)
-                    and R.base_ring() in _Fields
-                ):
+                elif isinstance(R, multi_polynomial_ring_base.MPolynomialRing_base) and R.base_ring() in _Fields:
                     try:
                         from . import matrix_mpolynomial_dense
                     except ImportError:
                         pass
                     else:
                         return matrix_mpolynomial_dense.Matrix_mpolynomial_dense
-                elif (
-                    isinstance(
-                        R,
-                        sage.rings.polynomial.laurent_polynomial_ring.LaurentPolynomialRing_mpair,
-                    )
-                    and R.base_ring() in _Fields
-                ):
+                elif isinstance(R, sage.rings.polynomial.laurent_polynomial_ring.LaurentPolynomialRing_mpair) and R.base_ring() in _Fields:
                     try:
                         from . import matrix_laurent_mpolynomial_dense
                     except ImportError:
@@ -387,129 +382,84 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
             else:
                 if isinstance(R, TropicalSemiring):
                     from sage.rings.semirings import tropical_matrix
-
                     return tropical_matrix.Matrix_tropical_dense
 
-
             from sage.matrix.matrix_generic_dense import Matrix_generic_dense
-
             return Matrix_generic_dense
-
 
         if implementation == 'flint':
             if R is sage.rings.integer_ring.ZZ:
                 from . import matrix_integer_dense
-
                 return matrix_integer_dense.Matrix_integer_dense
             if R is sage.rings.rational_field.QQ:
                 from . import matrix_rational_dense
-
                 return matrix_rational_dense.Matrix_rational_dense
             if isinstance(R, sage.rings.abc.IntegerModRing):
                 from . import matrix_modn_dense_flint
-
                 if R.order() < matrix_modn_dense_flint.MAX_MODULUS:
                     return matrix_modn_dense_flint.Matrix_modn_dense_flint
-            raise ValueError(
-                "'flint' matrices are only available over the integers, the rationals and Z/N with N < 2^64"
-            )
+            raise ValueError("'flint' matrices are only available over the integers, the rationals and Z/N with N < 2^64")
 
         if implementation == 'm4ri':
             if R.is_field() and R.characteristic() == 2 and R.order() <= 65536:
                 if R.order() == 2:
                     from . import matrix_mod2_dense
-
                     return matrix_mod2_dense.Matrix_mod2_dense
                 from . import matrix_gf2e_dense
-
                 return matrix_gf2e_dense.Matrix_gf2e_dense
-            raise ValueError(
-                "'m4ri' matrices are only available for fields of characteristic 2 and order <= 65536"
-            )
+            raise ValueError("'m4ri' matrices are only available for fields of characteristic 2 and order <= 65536")
 
         if implementation == 'meataxe':
             if R.is_field() and R.order() < 256:
-                from . import matrix_gfpn_dense
-
-                return matrix_gfpn_dense.Matrix_gfpn_dense
-            raise ValueError(
-                "'meataxe' matrix can only deal with finite fields of order < 256"
-            )
+                matrix_class = Matrix_gfpn_dense
+                if isinstance(matrix_class, LazyImport):
+                    return matrix_class._get_object()
+                return matrix_class
+            raise ValueError("'meataxe' matrix can only deal with finite fields of order < 256")
 
         if implementation == 'numpy':
             if R is sage.rings.real_double.RDF:
                 from . import matrix_real_double_dense
-
                 return matrix_real_double_dense.Matrix_real_double_dense
             if R is sage.rings.complex_double.CDF:
                 from . import matrix_complex_double_dense
-
                 return matrix_complex_double_dense.Matrix_complex_double_dense
             if R is sage.rings.integer_ring.ZZ:
                 from . import matrix_numpy_integer_dense
-
                 return matrix_numpy_integer_dense.Matrix_numpy_integer_dense
-            raise ValueError(
-                "'numpy' matrices are only available over RDF, CDF, and ZZ"
-            )
+            raise ValueError("'numpy' matrices are only available over RDF, CDF, and ZZ")
 
         if implementation == 'rational':
             if isinstance(R, sage.rings.abc.NumberField_cyclotomic):
                 from . import matrix_cyclo_dense
-
                 return matrix_cyclo_dense.Matrix_cyclo_dense
-            raise ValueError(
-                "'rational' matrices are only available over a cyclotomic field"
-            )
+            raise ValueError("'rational' matrices are only available over a cyclotomic field")
 
         if implementation.startswith('linbox'):
             from . import matrix_modn_dense_float
-
             if implementation == 'linbox':
-                implementation = (
-                    'linbox-float'
-                    if R.order() < matrix_modn_dense_float.MAX_MODULUS
-                    else 'linbox-double'
-                )
+                implementation = 'linbox-float' if R.order() < matrix_modn_dense_float.MAX_MODULUS else 'linbox-double'
 
             if implementation == 'linbox-float':
-                if (
-                    isinstance(R, sage.rings.abc.IntegerModRing)
-                    and R.order() < matrix_modn_dense_float.MAX_MODULUS
-                ):
+                if isinstance(R, sage.rings.abc.IntegerModRing) and R.order() < matrix_modn_dense_float.MAX_MODULUS:
                     return matrix_modn_dense_float.Matrix_modn_dense_float
-                raise ValueError(
-                    "'linbox-float' matrices are only available over Z/N with N < %s"
-                    % matrix_modn_dense_float.MAX_MODULUS
-                )
+                raise ValueError("'linbox-float' matrices are only available over Z/N with N < %s" % matrix_modn_dense_float.MAX_MODULUS)
 
             if implementation == 'linbox-double':
                 from . import matrix_modn_dense_double
-
-                if (
-                    isinstance(R, sage.rings.abc.IntegerModRing)
-                    and R.order() < matrix_modn_dense_double.MAX_MODULUS
-                ):
+                if isinstance(R, sage.rings.abc.IntegerModRing) and R.order() < matrix_modn_dense_double.MAX_MODULUS:
                     return matrix_modn_dense_double.Matrix_modn_dense_double
-                raise ValueError(
-                    "'linbox-double' matrices are only available over Z/N with N < %s"
-                    % matrix_modn_dense_double.MAX_MODULUS
-                )
+                raise ValueError("'linbox-double' matrices are only available over Z/N with N < %s" % matrix_modn_dense_double.MAX_MODULUS)
 
         if implementation == 'generic':
             from sage.matrix.matrix_generic_dense import Matrix_generic_dense
-
             return Matrix_generic_dense
 
         if implementation == 'gap':
             from sage.matrix.matrix_gap import Matrix_gap
-
             return Matrix_gap
 
-        raise ValueError(
-            "unknown matrix implementation %r over %r" % (implementation, R)
-        )
-
+        raise ValueError("unknown matrix implementation %r over %r" % (implementation, R))
 
     if implementation is not None:
         raise ValueError("cannot choose an implementation for sparse matrices")
@@ -539,11 +489,8 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
         else:
             return matrix_integer_sparse.Matrix_integer_sparse
 
-    if isinstance(
-        R, (sage.rings.abc.RealDoubleField, sage.rings.abc.ComplexDoubleField)
-    ):
+    if isinstance(R, (sage.rings.abc.RealDoubleField, sage.rings.abc.ComplexDoubleField)):
         from . import matrix_double_sparse
-
         return matrix_double_sparse.Matrix_double_sparse
     try:
         from sage.symbolic.ring import SR
@@ -558,9 +505,7 @@ def get_matrix_class(R, nrows, ncols, sparse, implementation):
             else:
                 return matrix_symbolic_sparse.Matrix_symbolic_sparse
 
-
     from sage.matrix.matrix_generic_sparse import Matrix_generic_sparse
-
     return Matrix_generic_sparse
 
 
@@ -802,20 +747,12 @@ class MatrixSpace(UniqueRepresentation, Parent):
     """
 
     @staticmethod
-    def __classcall__(
-        cls,
-        base_ring,
-        nrows_or_row_keys=None,
-        ncols_or_column_keys=None,
-        sparse=False,
-        implementation=None,
-        *,
-        nrows=None,
-        ncols=None,
-        row_keys=None,
-        column_keys=None,
-        **kwds,
-    ):
+    def __classcall__(cls, base_ring,
+                      nrows_or_row_keys=None, ncols_or_column_keys=None,
+                      sparse=False, implementation=None, *,
+                      nrows=None, ncols=None,
+                      row_keys=None, column_keys=None,
+                      **kwds):
         """
         Normalize the arguments to call the ``__init__`` constructor or delegate to another class.
 
@@ -875,10 +812,8 @@ class MatrixSpace(UniqueRepresentation, Parent):
                     raise ValueError("duplicate values for ncols")
                 ncols = n
         if column_keys is not None and ncols is not None and ncols != len(column_keys):
-            raise ValueError(
-                f"inconsistent number of columns: should be cardinality of {column_keys} "
-                f"but got {ncols}"
-            )
+            raise ValueError(f"inconsistent number of columns: should be cardinality of {column_keys} "
+                             f"but got {ncols}")
 
         if nrows_or_row_keys is not None:
             try:
@@ -892,10 +827,8 @@ class MatrixSpace(UniqueRepresentation, Parent):
                     raise ValueError("duplicate values for nrows")
                 nrows = n
         if row_keys is not None and nrows is not None and nrows != len(row_keys):
-            raise ValueError(
-                f"inconsistent number of rows: should be cardinality of {row_keys} "
-                f"but got {nrows}"
-            )
+            raise ValueError(f"inconsistent number of rows: should be cardinality of {row_keys} "
+                             f"but got {nrows}")
 
         if ncols is None and column_keys is None:
             ncols = nrows
@@ -907,12 +840,10 @@ class MatrixSpace(UniqueRepresentation, Parent):
             from sage.categories.homset import Hom
             from sage.modules.free_module import FreeModule
 
-            domain = FreeModule(
-                base_ring, rank=ncols, basis_keys=column_keys, sparse=sparse, **kwds
-            )
-            codomain = FreeModule(
-                base_ring, rank=nrows, basis_keys=row_keys, sparse=sparse, **kwds
-            )
+            domain = FreeModule(base_ring, rank=ncols, basis_keys=column_keys,
+                                sparse=sparse, **kwds)
+            codomain = FreeModule(base_ring, rank=nrows, basis_keys=row_keys,
+                                  sparse=sparse, **kwds)
             return Hom(domain, codomain)
 
         if nrows < 0:
@@ -920,14 +851,11 @@ class MatrixSpace(UniqueRepresentation, Parent):
         if ncols < 0:
             raise ArithmeticError("ncols must be nonnegative")
         if nrows > sys.maxsize or ncols > sys.maxsize:
-            raise OverflowError(
-                "number of rows and columns may be at most %s" % sys.maxsize
-            )
+            raise OverflowError("number of rows and columns may be at most %s" % sys.maxsize)
 
         matrix_cls = get_matrix_class(base_ring, nrows, ncols, sparse, implementation)
-        return super().__classcall__(
-            cls, base_ring, nrows, ncols, sparse, matrix_cls, **kwds
-        )
+        return super().__classcall__(cls, base_ring, nrows,
+                                     ncols, sparse, matrix_cls, **kwds)
 
     def __init__(self, base_ring, nrows, ncols, sparse, implementation) -> None:
         r"""
@@ -1039,7 +967,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
 
         from sage.categories.algebras import Algebras
         from sage.categories.modules import Modules
-
         if base_ring in Rings():
             if nrows == ncols:
                 category = Algebras(base_ring.category())
@@ -1085,7 +1012,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
         """
         if not self.__nrows or not self.__ncols:
             from sage.rings.integer_ring import ZZ
-
             return ZZ.one()
         return self.base_ring().cardinality() ** (self.__nrows * self.__ncols)
 
@@ -1102,7 +1028,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
         """
         return self.base_ring().characteristic()
 
-    def is_exact(self):
+    def is_exact(self) -> bool:
         """
         Test whether elements of this matrix space are represented exactly.
 
@@ -1129,9 +1055,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
             sage: MatrixSpace(ZZ, 2, implementation='flint')._has_default_implementation()          # needs sage.libs.linbox
             True
         """
-        default = get_matrix_class(
-            self.base_ring(), self.nrows(), self.ncols(), self.is_sparse(), None
-        )
+        default = get_matrix_class(self.base_ring(), self.nrows(), self.ncols(), self.is_sparse(), None)
         return self.Element is default
 
     @lazy_attribute
@@ -1153,9 +1077,8 @@ class MatrixSpace(UniqueRepresentation, Parent):
             sage: M.transposed
             Full MatrixSpace of 3 by 2 dense matrices over Integer Ring
         """
-        return MatrixSpace(
-            self._base, self.__ncols, self.__nrows, self.__is_sparse, self.Element
-        )
+        return MatrixSpace(self._base, self.__ncols, self.__nrows,
+                           self.__is_sparse, self.Element)
 
     def _element_constructor_(self, entries, **kwds):
         """
@@ -1339,10 +1262,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
             Full MatrixSpace of 2 by 2 sparse matrices over Rational Field
         """
         from sage.categories.pushout import MatrixFunctor
-
-        return MatrixFunctor(
-            self.__nrows, self.__ncols, is_sparse=self.is_sparse()
-        ), self.base_ring()
+        return MatrixFunctor(self.__nrows, self.__ncols, is_sparse=self.is_sparse()), self.base_ring()
 
     def _get_action_(self, S, op, self_on_left):
         r"""
@@ -1383,6 +1303,9 @@ class MatrixSpace(UniqueRepresentation, Parent):
             Right scalar multiplication by Integer Ring on Full MatrixSpace of 2 by 3 dense matrices over Rational Field
             sage: V.get_action(ZZ, operator.mul, self_on_left=False)
             Left scalar multiplication by Integer Ring on Full MatrixSpace of 2 by 3 dense matrices over Rational Field
+
+        The matrix actions include matrix multiplication and the action of the
+        base ring.
         """
         try:
             try:
@@ -1394,10 +1317,8 @@ class MatrixSpace(UniqueRepresentation, Parent):
                 SchemeHomset_generic = SchemeHomset_points = None
             if op is operator.mul:
                 from . import action as matrix_action
-
                 if self_on_left:
                     if isinstance(S, MatrixSpace):
-
                         return matrix_action.MatrixMatrixAction(self, S)
                     if isinstance(S, sage.modules.free_module.FreeModule_generic):
                         return matrix_action.MatrixVectorAction(self, S)
@@ -1405,16 +1326,13 @@ class MatrixSpace(UniqueRepresentation, Parent):
                         return matrix_action.MatrixSchemePointAction(self, S)
                     if isinstance(S, SchemeHomset_generic):
                         return matrix_action.MatrixPolymapAction(self, S)
-
                     return sage.structure.coerce_actions.RightModuleAction(S, self)
                 if isinstance(S, MatrixSpace):
-
                     return matrix_action.MatrixMatrixAction(S, self)
                 if isinstance(S, sage.modules.free_module.FreeModule_generic):
                     return matrix_action.VectorMatrixAction(self, S)
                 if isinstance(S, SchemeHomset_generic):
                     return matrix_action.PolymapMatrixAction(self, S)
-
                 return sage.structure.coerce_actions.LeftModuleAction(S, self)
         except TypeError:
             return None
@@ -1548,31 +1466,28 @@ class MatrixSpace(UniqueRepresentation, Parent):
             ....:         a = A.an_element()
             ....:         b = B.an_element()
             ....:         dummy = (a * b) + (a - b)
+
+        Coercion requires matching dimensions. For different base rings, the
+        coercion should eventually be an actual map induced by the map on the
+        bases (see :issue:`25540`). For equal rings and dimensions, allow sparse
+        to dense coercion and coercion to the default implementation, which
+        serves as the common parent when mixing implementations. The matrix-like
+        parent check avoids the Expect interfaces; for other parents, coerce via
+        the base ring.
         """
         B = self.base()
 
         if isinstance(S, MatrixSpace):
-
             if self.nrows() != S.nrows() or self.ncols() != S.ncols():
                 return False
             T = S.base()
             if B is not T:
-
-
-
                 return B.has_coerce_map_from(T)
 
-
-
             if self.is_sparse() != S.is_sparse():
-
                 return S.is_sparse()
 
-
-
-
             return self._has_default_implementation()
-
 
         try:
             meth_matrix_space = S.matrix_space
@@ -1581,7 +1496,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
         else:
             if isinstance(meth_matrix_space, SageObject):
                 return False
-
             MS = meth_matrix_space()
             if isinstance(S, MatrixGroup_base):
                 return self.has_coerce_map_from(MS)
@@ -1597,7 +1511,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
                     return self.has_coerce_map_from(MS)
 
             return False
-
 
         return (self.nrows() == self.ncols()) and self._coerce_map_via([B], S)
 
@@ -1623,11 +1536,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
         else:
             s = "dense"
         s = "Full MatrixSpace of %s by %s %s matrices over %s" % (
-            self.__nrows,
-            self.__ncols,
-            s,
-            self.base_ring(),
-        )
+            self.__nrows, self.__ncols, s, self.base_ring())
 
         if not self._has_default_implementation():
             s += " (using {})".format(self.Element.__name__)
@@ -1660,11 +1569,8 @@ class MatrixSpace(UniqueRepresentation, Parent):
             sage: latex(MS3)
             \mathrm{Mat}_{6\times 6}(\Bold{Q})
         """
-        return "\\mathrm{Mat}_{%s\\times %s}(%s)" % (
-            self.nrows(),
-            self.ncols(),
-            latex.latex(self.base_ring()),
-        )
+        return "\\mathrm{Mat}_{%s\\times %s}(%s)" % (self.nrows(), self.ncols(),
+                                                     latex.latex(self.base_ring()))
 
     def __len__(self):
         """
@@ -1692,7 +1598,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
             ...
             TypeError: len() of unsized object
         """
-        return len(self.base_ring()) ** (self.nrows() * self.ncols())
+        return len(self.base_ring())**(self.nrows() * self.ncols())
 
     def __iter__(self):
         r"""
@@ -1871,14 +1777,17 @@ class MatrixSpace(UniqueRepresentation, Parent):
             Traceback (most recent call last):
             ...
             NotImplementedError: len() of an infinite set
-        """
 
+        Iteration requires an iterable base ring. With zero entries it yields
+        only the empty matrix. Over an infinite base ring, matrices are ordered
+        by weight, the total number of iterations on the base ring needed to
+        reach the matrix. Over a finite base ring the weight of each entry is
+        bounded by the number of elements in the base ring.
+        """
         base_ring = self.base_ring()
         base_iter = iter(base_ring)
 
-        number_of_entries = self.__nrows * self.__ncols
-
-
+        number_of_entries = (self.__nrows * self.__ncols)
 
         if number_of_entries == 0:
             yield self(0)
@@ -1887,29 +1796,18 @@ class MatrixSpace(UniqueRepresentation, Parent):
         import sage.combinat.integer_vector
 
         if not base_ring.is_finite():
-
-
-
-
             base_elements = [next(base_iter)]
             weight = 0
             while True:
-                for iv in sage.combinat.integer_vector.IntegerVectors(
-                    weight, number_of_entries
-                ):
+                for iv in sage.combinat.integer_vector.IntegerVectors(weight, number_of_entries):
                     yield self([base_elements[i] for i in iv])
                 weight += 1
                 base_elements.append(next(base_iter))
         else:
-
-
-
             order = base_ring.order()
             base_elements = list(base_ring)
             for weight in range((order - 1) * number_of_entries + 1):
-                for iv in sage.combinat.integer_vector.IntegerVectors(
-                    weight, number_of_entries, max_part=(order - 1)
-                ):
+                for iv in sage.combinat.integer_vector.IntegerVectors(weight, number_of_entries, max_part=(order - 1)):
                     yield self([base_elements[i] for i in iv])
 
     def __getitem__(self, x):
@@ -1975,11 +1873,9 @@ class MatrixSpace(UniqueRepresentation, Parent):
             [0 0], [0 0], [1 0], [0 1]
             ]
         """
-        v = {
-            (r, c): self.element_class(self, None, False, False)
-            for r in range(self.__nrows)
-            for c in range(self.__ncols)
-        }
+        v = {(r, c): self.element_class(self, None, False, False)
+             for r in range(self.__nrows)
+             for c in range(self.__ncols)}
         one = self.base_ring().one()
         keys = []
         for r in range(self.__nrows):
@@ -1988,7 +1884,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
                 v[r, c][r, c] = one
                 v[r, c].set_immutable()
         from sage.sets.family import Family
-
         return Family(keys, v.__getitem__)
 
     def dimension(self):
@@ -2016,17 +1911,9 @@ class MatrixSpace(UniqueRepresentation, Parent):
         """
         return (self.__nrows, self.__ncols)
 
-    def submodule(
-        self,
-        gens,
-        check=True,
-        already_echelonized=False,
-        unitriangular=False,
-        support_order=None,
-        category=None,
-        *args,
-        **opts,
-    ):
+    def submodule(self, gens, check=True, already_echelonized=False,
+                  unitriangular=False, support_order=None, category=None,
+                  *args, **opts):
         r"""
         The submodule spanned by a finite set of matrices.
 
@@ -2097,31 +1984,25 @@ class MatrixSpace(UniqueRepresentation, Parent):
             [2/3   1]  [-1/3    0]
             [  0   0], [   0    1]
             ]
+
+        Copy mutable generating matrices before making them immutable; the
+        result is also immutable.
         """
         support_order = self._compute_support_order(gens, support_order)
         if not already_echelonized:
             gens = self.echelon_form(gens, unitriangular, order=support_order)
         else:
             from copy import copy
-
-
             gens = [copy(g) if g.is_mutable() else g for g in gens]
-
 
         for g in gens:
             g.set_immutable()
 
         from sage.modules.with_basis.subquotient import SubmoduleWithBasis
-
-        return SubmoduleWithBasis(
-            gens,
-            ambient=self,
-            support_order=support_order,
-            unitriangular=unitriangular,
-            category=category,
-            *args,
-            **opts,
-        )
+        return SubmoduleWithBasis(gens, ambient=self,
+                                  support_order=support_order,
+                                  unitriangular=unitriangular,
+                                  category=category, *args, **opts)
 
     from sage.misc.cachefunc import cached_method
 
@@ -2227,16 +2108,13 @@ class MatrixSpace(UniqueRepresentation, Parent):
         if self.__nrows != self.__ncols:
             raise TypeError("diagonal matrix must be square")
         if self.__nrows < len(entries):
-            raise ValueError(
-                'number of diagonal matrix entries (%s) exceeds the matrix size (%s)'
-                % (len(entries), self.__nrows)
-            )
+            raise ValueError('number of diagonal matrix entries (%s) exceeds the matrix size (%s)' % (len(entries), self.__nrows))
         A = self.element_class(self, None, False, False)
         for i in range(len(entries)):
             A[i, i] = entries[i]
         return A
 
-    def is_dense(self):
+    def is_dense(self) -> bool:
         """
         Return whether matrices in ``self`` are dense.
 
@@ -2249,7 +2127,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
         """
         return not self.__is_sparse
 
-    def is_sparse(self):
+    def is_sparse(self) -> bool:
         """
         Return whether matrices in ``self`` are sparse.
 
@@ -2262,7 +2140,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
         """
         return self.__is_sparse
 
-    def is_finite(self):
+    def is_finite(self) -> bool:
         """
         Return whether this matrix space is finite.
 
@@ -2568,8 +2446,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
             return self.__row_space
         except AttributeError:
             self.__row_space = sage.modules.free_module.FreeModule(
-                self.base_ring(), self.ncols(), sparse=self.is_sparse()
-            )
+                self.base_ring(), self.ncols(), sparse=self.is_sparse())
             return self.__row_space
 
     def column_space(self):
@@ -2587,8 +2464,7 @@ class MatrixSpace(UniqueRepresentation, Parent):
             return self.__column_space
         except AttributeError:
             self.__column_space = sage.modules.free_module.FreeModule(
-                self.base_ring(), self.nrows(), sparse=self.is_sparse()
-            )
+                self.base_ring(), self.nrows(), sparse=self.is_sparse())
             return self.__column_space
 
     def random_element(self, density=None, *args, **kwds):
@@ -2643,13 +2519,11 @@ class MatrixSpace(UniqueRepresentation, Parent):
         """
         Z = self.element_class(self, None, False, False)
         if density is None:
-            Z.randomize(
-                density=float(1), nonzero=kwds.pop('nonzero', False), *args, **kwds
-            )
+            Z.randomize(density=float(1), nonzero=kwds.pop('nonzero', False),
+                        *args, **kwds)
         else:
-            Z.randomize(
-                density=density, nonzero=kwds.pop('nonzero', True), *args, **kwds
-            )
+            Z.randomize(density=density, nonzero=kwds.pop('nonzero', True),
+                        *args, **kwds)
         return Z
 
     def _an_element_(self):
@@ -2682,17 +2556,18 @@ class MatrixSpace(UniqueRepresentation, Parent):
             sage: M = MatrixSpace(ZZ, 1000, 1000, sparse=True).an_element()
             sage: 96 <= M.density() * 10^6 <= 99
             True
+
+        The sparse case adds 100 elements; the dense case keeps appending
+        to the list until enough elements are available. The final construction
+        can avoid copying that list.
         """
         from .args import MatrixArgs
-
         dim = self.dimension()
         if dim > 100 and self.is_sparse():
-
             D = {}
             nr = self.nrows()
             nc = self.ncols()
             from random import randrange
-
             n = 0
             while True:
                 for el in self.base().some_elements():
@@ -2704,8 +2579,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
                     n += 1
                 assert D
         else:
-
-
             L = []
             while True:
                 for el in self.base().some_elements():
@@ -2779,7 +2652,6 @@ class MatrixSpace(UniqueRepresentation, Parent):
             Matrix<QuadraticExtension>
         """
         from sage.interfaces.polymake import polymake
-
         K = polymake(self.base_ring())
         return '"Matrix<{}>"'.format(K)
 
@@ -2885,9 +2757,7 @@ def dict_to_list(entries, nrows, ncols):
     return v
 
 
-def _test_trivial_matrices_inverse(
-    ring, sparse=True, implementation=None, checkrank=True
-):
+def _test_trivial_matrices_inverse(ring, sparse=True, implementation=None, checkrank=True):
     """
     Test inversion, determinant and is_invertible for trivial matrices.
 
@@ -2944,8 +2814,14 @@ def _test_trivial_matrices_inverse(
         sage: tinv(CyclotomicField(7), sparse=False)                                    # needs sage.rings.number_field
         sage: tinv(QQ['x,y'], sparse=True)
         sage: tinv(QQ['x,y'], sparse=False)
-    """
 
+    This checks that the empty 0x0 matrix is its own inverse with
+    determinant 1; that empty 0x3 and 3x0 matrices are not invertible and
+    raise the proper determinant exception; that the null 1x1 matrix is not
+    invertible with determinant 0; and that the identity 1x1 matrix is its
+    own inverse with determinant 1. FIXME: Pynac should raise
+    ZeroDivisionError on division by zero instead of RuntimeError.
+    """
     ms00 = MatrixSpace(ring, 0, 0, sparse=sparse)
     m00 = ms00(0)
     assert m00.determinant() == ring(1)
@@ -2954,12 +2830,8 @@ def _test_trivial_matrices_inverse(
     if checkrank:
         assert m00.rank() == 0
 
-
-
-    for ms0 in [
-        MatrixSpace(ring, 0, 3, sparse=sparse),
-        MatrixSpace(ring, 3, 0, sparse=sparse),
-    ]:
+    for ms0 in [MatrixSpace(ring, 0, 3, sparse=sparse),
+                MatrixSpace(ring, 3, 0, sparse=sparse)]:
         mn0 = ms0(0)
         assert not mn0.is_invertible()
         try:
@@ -2978,7 +2850,6 @@ def _test_trivial_matrices_inverse(
         if checkrank:
             assert mn0.rank() == 0
 
-
     ms1 = MatrixSpace(ring, 1, 1, sparse=sparse)
     m0 = ms1(0)
     assert not m0.is_invertible()
@@ -2987,13 +2858,10 @@ def _test_trivial_matrices_inverse(
         m0.inverse()
         res = False
     except (ZeroDivisionError, RuntimeError):
-
-
         res = True
     assert res
     if checkrank:
         assert m0.rank() == 0
-
 
     m1 = ms1(1)
     assert m1.is_invertible()
@@ -3004,32 +2872,28 @@ def _test_trivial_matrices_inverse(
         assert m1.rank() == 1
 
 
-
 lazy_import('sage.matrix.matrix_modn_dense_double', 'Matrix_modn_dense_double')
 lazy_import('sage.matrix.matrix_integer_dense', 'Matrix_integer_dense')
 
 
 def _MatrixSpace_ZZ_2x2():
     from sage.rings.integer_ring import ZZ
-
     return MatrixSpace(ZZ, 2)
 
 
 register_unpickle_override(
-    'sage.matrix.matrix_modn_dense', 'Matrix_modn_dense', Matrix_modn_dense_double
-)
+    'sage.matrix.matrix_modn_dense',
+    'Matrix_modn_dense', Matrix_modn_dense_double)
 register_unpickle_override(
-    'sage.matrix.matrix_integer_2x2', 'Matrix_integer_2x2', Matrix_integer_dense
-)
+    'sage.matrix.matrix_integer_2x2',
+    'Matrix_integer_2x2', Matrix_integer_dense)
 register_unpickle_override(
-    'sage.matrix.matrix_integer_2x2', 'MatrixSpace_ZZ_2x2_class', MatrixSpace
-)
+    'sage.matrix.matrix_integer_2x2',
+    'MatrixSpace_ZZ_2x2_class', MatrixSpace)
 register_unpickle_override(
-    'sage.matrix.matrix_integer_2x2', 'MatrixSpace_ZZ_2x2', _MatrixSpace_ZZ_2x2
-)
+    'sage.matrix.matrix_integer_2x2',
+    'MatrixSpace_ZZ_2x2', _MatrixSpace_ZZ_2x2)
 lazy_import('sage.matrix.matrix_gf2e_dense', 'unpickle_matrix_gf2e_dense_v0')
 register_unpickle_override(
     'sage.matrix.matrix_mod2e_dense',
-    'unpickle_matrix_mod2e_dense_v0',
-    unpickle_matrix_gf2e_dense_v0,
-)
+    'unpickle_matrix_mod2e_dense_v0', unpickle_matrix_gf2e_dense_v0)

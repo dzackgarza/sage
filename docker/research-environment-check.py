@@ -683,6 +683,8 @@ oscar_stdout = kernel_stdout(
 )
 assert oscar_stdout.splitlines()[-1] == "2 true", oscar_stdout
 
+subprocess.run(["bwrap", "--version"], check=True, timeout=10)
+
 import json
 
 unknown = [word for word in sys.argv[1:] if word.startswith("-")]

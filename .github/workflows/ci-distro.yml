@@ -1,31 +1,8 @@
 name: CI (Distro)
 
-## This GitHub Actions workflow builds and tests sage-the-distro on various platforms
-## whenever a tag is pushed or a pull request changes relevant build files.
-##
-## It builds and checks some sage spkgs as defined in TARGETS.
-##
-## A job succeeds if there is no error.
-##
-## The build is run with "make V=0", so the build logs of individual packages are suppressed.
-##
-## At the end, all package build logs that contain an error are printed out.
-##
-## After all jobs have finished (or are canceled) and a short delay,
-## tar files of all logs are made available as "build artifacts".
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/ci-distro.yml'
-      - 'build/pkgs/**'
-      - 'build/make/**'
-      - 'configure.ac'
-  push:
-    tags:
-      - '*'
-  workflow_dispatch:
-    # Allow to run manually
+  workflow_call:
 
 env:
   TARGETS_PRE: all-sage-local
@@ -33,25 +10,20 @@ env:
   TARGETS_OPTIONAL: ptestlong
 
 permissions:
+  contents: read
+  pull-requests: read
   packages: write
-
-concurrency:
-  # Cancel previous runs of this workflow for the same branch
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   linux-minimal:
-    if: ${{ success() || failure() }}
     uses: ./.github/workflows/docker.yml
     with:
-      # Build from scratch
       free_disk_space: true
       docker_targets: "with-system-packages configured with-targets-pre with-targets with-targets-optional"
-      # FIXME: duplicated from env.TARGETS
       targets_pre: all-sage-local
       targets: build
       targets_optional: ptestlong
+      extra_configure_args: --without-system-m4ri
       tox_system_factors: >-
           ["ubuntu-resolute"]
       tox_packages_factors: >-
@@ -62,11 +34,13 @@ jobs:
     uses: ./.github/workflows/docker.yml
     with:
       free_disk_space: true
-      # Build from scratch
       docker_targets: "with-system-packages configured with-targets-pre with-targets with-targets-optional"
       targets_pre: all-sage-local
       targets: build
       targets_optional: ptestlong
+      extra_configure_args: --without-system-m4ri
+      tox_system_factors: >-
+          ["ubuntu-resolute", "fedora-43", "fedora-44", "fedora-45"]
       tox_packages_factors: >-
           ["standard"]
       docker_push_repository: ghcr.io/${{ github.repository }}/
@@ -80,7 +54,6 @@ jobs:
         runner:
           - macos-15
           - macos-26
-          - darwin-27
 
     steps:
       - name: Checkout code
@@ -88,7 +61,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install Python packages
         run: |
@@ -102,7 +75,6 @@ jobs:
           brew tap macaulay2/tap
           brew tap apaffenholz/polymake
           brew trust --tap dimpase/tap dimpase/gap macaulay2/tap apaffenholz/polymake
-          # Replace core PARI and data packages with the matching tap formulae.
           for formula in pari pari-elldata pari-galdata pari-galpol pari-seadata; do
             if brew list --formula --full-name | grep -x "$formula" > /dev/null; then
               HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --force --ignore-dependencies "$formula"
@@ -125,5 +97,5 @@ jobs:
       - name: Test
         continue-on-error: true
         run: |
-          source ./.homebrew-build-env # Needed so that runtime cython can find the dependencies
+          source ./.homebrew-build-env
           ./sage -t --all -p4
