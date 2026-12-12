@@ -683,8 +683,6 @@ oscar_stdout = kernel_stdout(
 )
 assert oscar_stdout.splitlines()[-1] == "2 true", oscar_stdout
 
-# Native `lake check` and `lake comparator` use this executable for their sandbox.
-# Namespace creation also depends on the consumer runtime's security policy.
 subprocess.run(["bwrap", "--version"], check=True, timeout=10)
 
 import json
@@ -804,6 +802,7 @@ finally:
 print(f"import Mathlib in {project}: {elaborated.splitlines()[-1]}")
 
 image_revision = record["revision"]
+print(f"Mathlib record revision={image_revision}; shared project HEAD={head}")
 checkouts = [
     directory for directory in sorted(Path("/repos").iterdir())
     if directory.is_dir() and not directory.name.startswith(".")
@@ -811,6 +810,11 @@ checkouts = [
 ]
 assert checkouts, "the image carries no Lean checkout under /repos"
 for directory in checkouts:
+    consumer_revision = pins_of(directory).get("mathlib")
+    assert consumer_revision == image_revision, (
+        f"{directory} pins Mathlib {consumer_revision}, not the image's {image_revision}",
+    )
+    print(f"Mathlib consumer manifest {directory}: {consumer_revision}")
     with tempfile.NamedTemporaryFile(
         "w", suffix=".lean", prefix="mathlib-import-", delete=False
     ) as handle:

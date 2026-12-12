@@ -286,7 +286,9 @@ RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-ini
  && elan --version
 
 COPY docker/provision-lean-packages.sh /sage/docker/
-RUN --mount=type=cache,target=/ccache just research-environment-lean \
+ARG MATHLIB_REVISION
+RUN --mount=type=cache,target=/ccache MATHLIB_REVISION="${MATHLIB_REVISION}" \
+    just research-environment-lean \
  && rm -rf /root/.cache/mathlib
 
 RUN set -eu; \

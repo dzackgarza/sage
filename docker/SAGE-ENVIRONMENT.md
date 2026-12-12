@@ -263,8 +263,10 @@ is cloned twice. In each checkout it writes `lake-manifest.json` and
 
 `docker/provision-lean-packages.sh REPOSITORIES_ROOT [--dry-run]` requires
 `MATHLIB_PROJECT`, `MATHLIB_RECORD`, `MATHLIB_REPOSITORY`, `PYTHON`, and `ELAN_HOME`.
-The image build supplies every one of them. The script resolves the current head
-itself and prepends `/opt/elan/bin` to `PATH`. When the head moved, it removes the whole `.lake` of the
+The image build supplies every one of them and the selected `MATHLIB_REVISION`.
+When that variable is absent, direct provisioning resolves the current master
+head once; a supplied revision must be a nonempty 40-character lowercase Git SHA.
+The script prepends `/opt/elan/bin` to `PATH`. When the head moved, it removes the whole `.lake` of the
 project, because a Lean release refuses the oleans of another release, and builds
 the new closure one time. It builds each git package of the manifest by name, also
 a package that `Mathlib` does not import (`Cli`), so that each package has a build
@@ -275,8 +277,11 @@ exactly one Lean project — `mathlib4` at the head of `leanprover-community/mat
 master — on the toolchain that revision pins, with its whole dependency closure
 built inside it and Mathlib's oleans taken from the official cache.
 
-The selector and provisioning resolve the current head directly. A moved head selects
-a full build so the old closure cannot remain underneath the new one. When the head
+The image workflow resolves master once, passes that SHA to the build-kind selector
+and the Dockerfile provisioning step, and records the same SHA in the image label.
+The provisioning layer consumes the build argument, so a different selected SHA
+invalidates its cache. A moved head selects a full build so the old closure cannot
+remain underneath the new one. When the head
 has not moved, provisioning reuses the built project. Provisioning installs the
 toolchain that revision pins as elan's default, and records the revision and the
 toolchain in `/opt/lean-image.json`:

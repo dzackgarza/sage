@@ -39,7 +39,7 @@ import pytest
 REPOSITORY = Path(__file__).resolve().parents[2]
 CHECK = REPOSITORY / "docker" / "research-environment-check.py"
 BLOCK_START = 'import json\n\nunknown = [word for word in sys.argv[1:] if word.startswith("-")]'
-BLOCK_NEXT = "import shutil\n\ndocument_tools = ["
+BLOCK_NEXT = "import shutil\n\ncrossref = subprocess.run("
 SANDBOX_PYTHON = "/usr/bin/python3"
 TOOLCHAIN = "leanprover/lean4:v4.36.0-rc2"
 BOUND = 120

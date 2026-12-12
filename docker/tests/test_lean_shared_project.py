@@ -115,7 +115,7 @@ class Image:
             ),
             encoding="utf-8",
         )
-        subprocess.run(["git", "init", "--quiet", str(self.project)], check=True)
+        subprocess.run(["git", "init", "--quiet", "--initial-branch=master", str(self.project)], check=True)
         git(self.project, "config", "user.email", "fixture@example.com")
         git(self.project, "config", "user.name", "fixture")
         git(self.project, "add", "-A")
@@ -152,6 +152,7 @@ class Image:
         self,
         *arguments: str,
         path: str = "/usr/bin:/bin:/usr/local/bin",
+        revision: str | None = None,
     ) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["bash", str(SCRIPT), str(self.repos), *arguments],
@@ -165,6 +166,7 @@ class Image:
                 "MATHLIB_REPOSITORY": f"file://{self.project}",
                 "ELAN_HOME": str(self.root / "opt" / "elan"),
                 "PYTHON": "python3",
+                **({"MATHLIB_REVISION": revision} if revision is not None else {}),
             },
         )
 
@@ -295,3 +297,15 @@ def test_a_bound_checkout_runs_on_the_toolchain_of_the_shared_project(image):
     assert (repository / "lean-toolchain").read_text(
         encoding="utf-8"
     ).strip() == TOOLCHAIN
+
+
+@pytest.mark.parametrize("revision", ["", "not-a-sha", "a" * 39, "a" * 41])
+def test_an_explicit_invalid_revision_does_not_resolve_master(image, revision):
+    result = image.run("--dry-run", revision=revision)
+    assert result.returncode == 1, result.stdout + result.stderr
+
+
+def test_manual_provisioning_resolves_master_when_no_revision_is_supplied(image):
+    result = image.run("--dry-run")
+    assert result.returncode == 0, result.stderr
+    assert f"the image carries mathlib {image.revision}" in result.stdout
