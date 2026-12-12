@@ -114,7 +114,8 @@ class Fixture:
         git(self.source, "commit", "--quiet", "-m", f"touch {path}")
 
     def select(
-        self, mathlib: str = MATHLIB, is_spinor: str = "false"
+        self, mathlib: str = MATHLIB, is_spinor: str = "false",
+        remote_head: str | None = None,
     ) -> subprocess.CompletedProcess:
         output = self.root / "github-output.txt"
         if output.exists():
@@ -128,7 +129,8 @@ class Fixture:
                 "PATH": f"{self.stubs}:/usr/bin:/bin",
                 "HOME": str(self.root),
                 "BASE_IMAGE": "ghcr.io/example/sage:develop",
-                "MATHLIB_TEST_HEAD": mathlib,
+                "MATHLIB_REVISION": mathlib,
+                "MATHLIB_TEST_HEAD": mathlib if remote_head is None else remote_head,
                 "IS_SPINOR": is_spinor,
                 "SOURCE": str(self.source),
                 "GITHUB_OUTPUT": str(output),
@@ -243,3 +245,11 @@ def test_a_base_without_a_source_revision_still_builds_incrementally(fixture):
     result = fixture.select()
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.kinds == ["kind=incremental"], result.kinds
+
+
+def test_selection_uses_the_revision_resolved_at_build_start(fixture):
+    """A later head cannot change the build path chosen for the selected revision."""
+    fixture.image(MATHLIB)
+    result = fixture.select(mathlib=MATHLIB, remote_head=MATHLIB_MOVED)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.kinds == ["kind=incremental"], result.stdout
