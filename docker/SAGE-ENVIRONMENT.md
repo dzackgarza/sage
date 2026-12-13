@@ -325,16 +325,16 @@ check loudly, naming the checkout and the revision it carries. Repairing such a
 checkout is the owning repository's own work (lean-categories#118,
 lean-cas-dsl#90), not the image's.
 
-Readback, from the shared project and from a checkout that follows it:
+Readback from the shared project and every checkout that follows it. The check
+verifies the pins and shared package paths, builds an actual `import Mathlib`
+module using each checkout's own Lake configuration, and elaborates the module.
+The hosted full-image consumer also compares the published OCI Mathlib label
+with the record, shared Git HEAD and consumer manifests:
 
 ```sh
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --env ELAN_HOME=/opt/elan \
-  -- /bin/sh -c 'cd /opt/mathlib && lake env lean --version && lake build Mathlib'
-
-python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
-  --env ELAN_HOME=/opt/elan \
-  -- /bin/sh -c 'cd /repos/lean-categories && printf "import Mathlib\n#check (Nat.add_comm : ∀ a b : Nat, a + b = b + a)\n" > /tmp/mathlib-import.lean && lake env lean /tmp/mathlib-import.lean'
+  -- /sage/.venv/bin/python /sage/docker/check-lean-environment.py
 ```
 
 An unpacked image reaches the same state by running the same script; `--dry-run`

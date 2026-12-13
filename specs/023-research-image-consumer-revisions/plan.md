@@ -33,9 +33,20 @@ run 65698a18, retaining unrelated develop changes. Hosted CI, not a rack
 Sage/Lean build, performs the actual publication. Read the exact build-selected
 SHA, OCI label, /opt/lean-image.json revision, Mathlib HEAD and each consumer
 manifest from that full artifact; require equality, the pinned toolchain and
-actual Lean build/import success. Use the existing image-reference dispatch
-with the immutable full-image digest and exact source revision for consumer
-acceptance if ordinary publication jobs use the separate CI image.
+actual Lean build/import success. The existing workflow's
+`consumer-revision-evidence` job pulls the full artifact by its published digest,
+checks its actual OCI labels and source marker, runs the same Lean check used
+in the producer, and runs the recovered distinct-revision fixture against that
+artifact. Each checkout must build a temporary `import Mathlib` module with
+its own Lake configuration (`lake build …:olean`), not merely elaborate a file
+with `lake env lean`; failure names its checkout and revision. The separate
+CI-image jobs remain required. The existing image-reference dispatch can repeat
+consumer acceptance for the immutable full-image digest and exact source revision.
+
+The selector regression runs actual `docker buildx imagetools inspect` against a
+published image and actual Git operations against GitHub, with the recorded
+Mathlib SHA distinct from the later remote head. The historical selector must
+fail and the repaired selector must succeed on that real boundary (H02).
 
 This integration is the external publication prerequisite of the existing
 850a0fdf assignment; it does not replace that assignment or its distinct

@@ -14,13 +14,14 @@ the diff, the deletion rule and the Dockerfile rule are the ones the workflow me
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-SELECTOR = REPOSITORY / "docker" / "select-build-kind.sh"
+SELECTOR = Path(os.environ.get("SELECTOR_UNDER_TEST", REPOSITORY / "docker" / "select-build-kind.sh"))
 
 MATHLIB = "a" * 40
 MANIFEST_DIGEST = "sha256:" + "e" * 64
@@ -74,17 +75,6 @@ class Fixture:
             encoding="utf-8",
         )
         stub.chmod(0o755)
-        stub = self.stubs / "git"
-        stub.write_text(
-            "#!/usr/bin/env python3\n"
-            "import os, sys\n"
-            "if sys.argv[1:] == ['ls-remote', 'https://github.com/leanprover-community/mathlib4', 'refs/heads/master']:\n"
-            "    print(os.environ['MATHLIB_TEST_HEAD'] + '\\trefs/heads/master')\n"
-            "else:\n"
-            "    os.execv('/usr/bin/git', ['git', *sys.argv[1:]])\n",
-            encoding="utf-8",
-        )
-        stub.chmod(0o755)
 
     def image(
         self,
@@ -115,7 +105,6 @@ class Fixture:
 
     def select(
         self, mathlib: str = MATHLIB, is_spinor: str = "false",
-        remote_head: str | None = None,
     ) -> subprocess.CompletedProcess:
         output = self.root / "github-output.txt"
         if output.exists():
@@ -130,7 +119,6 @@ class Fixture:
                 "HOME": str(self.root),
                 "BASE_IMAGE": "ghcr.io/example/sage:develop",
                 "MATHLIB_REVISION": mathlib,
-                "MATHLIB_TEST_HEAD": mathlib if remote_head is None else remote_head,
                 "IS_SPINOR": is_spinor,
                 "SOURCE": str(self.source),
                 "GITHUB_OUTPUT": str(output),
@@ -247,9 +235,56 @@ def test_a_base_without_a_source_revision_still_builds_incrementally(fixture):
     assert result.kinds == ["kind=incremental"], result.kinds
 
 
-def test_selection_uses_the_revision_resolved_at_build_start(fixture):
-    """A later head cannot change the build path chosen for the selected revision."""
-    fixture.image(MATHLIB)
-    result = fixture.select(mathlib=MATHLIB, remote_head=MATHLIB_MOVED)
+@pytest.mark.skipif(
+    not os.environ.get("SAGE_SELECTOR_TEST_IMAGE"),
+    reason="set SAGE_SELECTOR_TEST_IMAGE to a published zstd image whose Mathlib head has moved",
+)
+def test_selection_uses_the_revision_resolved_at_build_start(tmp_path):
+    """A real published OCI label is the selected revision; Git master has since moved.
+
+    Run with a real Docker/Buildx client (no daemon or image pull is needed):
+    SAGE_SELECTOR_TEST_IMAGE=ghcr.io/dzackgarza/sage:develop pytest \
+        docker/tests/test_build_kind_selector.py -k resolved_at_build_start
+    The tag must remain on the same manifest for the entire test. The source
+    checkout uses the actual labeled Sage commit, not manufactured labels or
+    command responses. SELECTOR_UNDER_TEST may name the historical red script.
+    """
+    image = os.environ["SAGE_SELECTOR_TEST_IMAGE"]
+
+    def inspect(template):
+        return subprocess.run(
+            ["docker", "buildx", "imagetools", "inspect", image, "--format", template],
+            capture_output=True, text=True, check=True, timeout=60,
+        ).stdout.strip()
+
+    digest = inspect("{{.Manifest.Digest}}")
+    labels = json.loads(inspect("{{json .Image.Config.Labels}}"))
+    selected = labels["dev.dzackgarza.mathlib.revision"]
+    base = labels["org.opencontainers.image.revision"]
+    later = subprocess.run(
+        ["git", "ls-remote", "https://github.com/leanprover-community/mathlib4", "refs/heads/master"],
+        capture_output=True, text=True, check=True, timeout=60,
+    ).stdout.split()[0]
+    assert selected != later, ("test requires a Mathlib head that has moved", selected, later)
+    source = tmp_path / "source"
+    source.mkdir()
+    git(source, "init", "--quiet")
+    git(source, "remote", "add", "origin", "https://github.com/dzackgarza/sage.git")
+    git(source, "config", "remote.origin.promisor", "true")
+    git(source, "config", "remote.origin.partialclonefilter", "blob:none")
+    subprocess.run(
+        ["git", "-C", str(source), "fetch", "--depth", "1", "--filter=blob:none", "origin", base],
+        capture_output=True, text=True, check=True, timeout=120,
+    )
+    git(source, "update-ref", "--no-deref", "HEAD", base)
+    output = tmp_path / "github-output.txt"
+    result = subprocess.run(
+        ["bash", str(SELECTOR)], capture_output=True, text=True, check=False, timeout=120,
+        env={**os.environ, "BASE_IMAGE": image, "MATHLIB_REVISION": selected,
+             "IS_SPINOR": "false", "SOURCE": str(source), "GITHUB_OUTPUT": str(output)},
+    )
+    assert inspect("{{.Manifest.Digest}}") == digest, "base tag changed during the test"
+    print(f"OCI manifest={digest}; source={base}; selected={selected}; later Git HEAD={later}")
+    print(result.stdout, result.stderr)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.kinds == ["kind=incremental"], result.stdout
+    assert output.read_text(encoding="utf-8").split() == ["kind=incremental"], result.stdout

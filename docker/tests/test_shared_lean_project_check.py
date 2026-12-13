@@ -1,4 +1,4 @@
-"""The check's Lean section holds each checkout to the shared project it resolves (sage#13).
+"""The check's Lean script holds each checkout to the shared project it resolves (sage#13).
 
 The image carries one shared Lean project -- mathlib4 at the head of its master
 branch, on the toolchain that revision pins, with its whole dependency closure
@@ -10,7 +10,7 @@ built copies. The recorded revision is the head the build resolved at build
 start, not a committed pin (owner, 2026-11-11): a fixed revision in a
 checkout's manifest is not served, and the check compares none.
 
-The check elaborates ``import Mathlib`` through each checkout's own Lake
+The check builds and elaborates ``import Mathlib`` through each checkout's own Lake
 environment, so a checkout that does not build against the shared Mathlib fails
 the image's check loudly, naming the checkout and the revision -- sage#13's
 acceptance. The failure today is a bare ``CalledProcessError``: ``lake env lean``
@@ -20,7 +20,7 @@ names neither the checkout nor the revision:
     CalledProcessError: Command '['lake', 'env', 'lean', '/tmp/mathlib-import-…']'
     returned non-zero exit status 1.
 
-This runs the section out of the real check file, in a bubblewrap sandbox whose
+This runs the real Lean check file, in a bubblewrap sandbox whose
 ``/opt`` and ``/repos`` are a fixture: the shared project with its record and its
 toolchain, and real git checkouts whose ``lake`` is a stub that answers for the
 project and for one checkout and fails in another. What is pinned is the check's
@@ -37,9 +37,7 @@ from pathlib import Path
 import pytest
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-CHECK = REPOSITORY / "docker" / "research-environment-check.py"
-BLOCK_START = 'import json\n\nunknown = [word for word in sys.argv[1:] if word.startswith("-")]'
-BLOCK_NEXT = "import shutil\n\ncrossref = subprocess.run("
+CHECK = REPOSITORY / "docker" / "check-lean-environment.py"
 SANDBOX_PYTHON = "/usr/bin/python3"
 TOOLCHAIN = "leanprover/lean4:v4.36.0-rc2"
 BOUND = 120
@@ -60,14 +58,6 @@ def commit(directory: Path, message: str) -> str:
     git(directory, "add", "-A")
     git(directory, "commit", "--quiet", "-m", message)
     return git(directory, "rev-parse", "HEAD")
-
-
-def record_block() -> str:
-    """The check's Lean section, as the image runs it."""
-    text = CHECK.read_text(encoding="utf-8")
-    block = text[text.index(BLOCK_START):text.index(BLOCK_NEXT)]
-    assert "lake env" in block, block[:200]
-    return block
 
 
 class FakeImage:
@@ -145,6 +135,7 @@ class FakeImage:
         for name in checkouts:
             directory = self.repos / name
             directory.mkdir()
+            (directory / "lean-toolchain").write_text(TOOLCHAIN + "\n", encoding="utf-8")
             (directory / "lake-manifest.json").write_text(
                 "{\n"
                 '  "version": "1.1.0",\n'
@@ -172,6 +163,14 @@ class FakeImage:
                 "}\n",
                 encoding="utf-8",
             )
+            subprocess.run(["git", "init", "--quiet", str(directory)], check=True)
+            git(directory, "config", "user.email", "fixture@example.com")
+            git(directory, "config", "user.name", "fixture")
+            commit(directory, "consumer")
+            packages = directory / ".lake" / "packages"
+            packages.mkdir(parents=True)
+            (packages / "mathlib").symlink_to("/opt/mathlib")
+            (packages / "batteries").symlink_to("/opt/mathlib/.lake/packages/batteries")
 
     def run(self) -> subprocess.CompletedProcess:
         """The Lean section, run where /opt and /repos are this fixture's.
@@ -195,6 +194,12 @@ class FakeImage:
             "if [ \"$1\" = \"build\" ] && [ \"$2\" = \"Mathlib\" ]; then\n"
             "    exit 0\n"
             "fi\n"
+            "if [ \"$1\" = \"build\" ]; then\n"
+            "    case \"${PWD}\" in\n"
+            "        /repos/lean-follower) exit 0 ;;\n"
+            "        *) printf 'error: lake build failed in %s\\n' \"${PWD}\" >&2; exit 1 ;;\n"
+            "    esac\n"
+            "fi\n"
             "if [ \"$1\" = \"env\" ] && [ \"$2\" = \"lean\" ]; then\n"
             "    case \"${PWD}\" in\n"
             "        /opt/mathlib|/repos/lean-follower)\n"
@@ -214,10 +219,7 @@ class FakeImage:
         )
         (stubs / "lake").chmod(0o755)
         harness = self.work / "harness.py"
-        harness.write_text(
-            "import subprocess, sys, tempfile\nfrom pathlib import Path\n" + record_block(),
-            encoding="utf-8",
-        )
+        shutil.copyfile(CHECK, harness)
         return subprocess.run(
             [
                 "bwrap",
@@ -228,7 +230,7 @@ class FakeImage:
                 "--dev", "/dev",
                 "--tmpfs", "/tmp",
                 "--ro-bind", str(self.opt), "/opt",
-                "--ro-bind", str(self.repos), "/repos",
+                "--bind", str(self.repos), "/repos",
                 "--ro-bind", str(self.work), "/work",
                 "--symlink", "usr/bin", "/bin",
                 "--symlink", "usr/lib", "/lib",
@@ -264,6 +266,7 @@ def test_a_checkout_resolved_at_the_shared_project_passes(image: FakeImage):
     shutil.rmtree(image.repos / "lean-laggard")
     result = image.run()
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "lake build " in result.stdout and ":olean in /repos/lean-follower" in result.stdout, result.stdout
     assert "import Mathlib in /repos/lean-follower: " in result.stdout, result.stdout
     assert f"mathlib {image.revision[:12]} on {TOOLCHAIN}" in result.stdout, result.stdout
 
@@ -280,3 +283,4 @@ def test_a_checkout_that_does_not_build_fails_naming_the_checkout_and_the_revisi
     assert result.returncode != 0, result.stdout
     assert "/repos/lean-laggard" in result.stderr, result.stderr
     assert image.revision in result.stderr, result.stderr
+    assert "lake build" in result.stderr, result.stderr
