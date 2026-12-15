@@ -54,12 +54,9 @@ def test_polyhedral_objects_are_removed_after_programs_are_installed(
         Path(__file__).resolve().parents[1] / "provision-math-packages.sh"
     ).read_text(encoding="utf-8")
     block_start = "for source_dir in src_indefinite src_spectra; do\n"
-    block_end = (
-        "cp /repos/polyhedral_common/src_spectra/ComputeChromaticLowerBounds "
-        "/usr/local/bin/\n"
-    )
+    block_end = "for package in kbmag caratinterface; do\n"
     start = script.index(block_start)
-    end = script.index(block_end, start) + len(block_end)
+    end = script.index(block_end, start)
     production_block = script[start:end]
     relocated_block = production_block.replace(
         "/repos/polyhedral_common", shlex.quote(str(polyhedral_root))
