@@ -109,6 +109,9 @@ for source_dir in src_indefinite src_spectra; do
     find "/repos/polyhedral_common/$source_dir" -maxdepth 1 -type f -executable -name 'INDEF_*' -exec cp {} /usr/local/bin/ \;
 done
 cp /repos/polyhedral_common/src_spectra/ComputeChromaticLowerBounds /usr/local/bin/
+for source_dir in src_indefinite src_spectra; do
+    make -C "/repos/polyhedral_common/$source_dir" clean
+done
 
 for package in kbmag caratinterface; do
     (

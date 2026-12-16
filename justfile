@@ -2,6 +2,10 @@
 default:
     @just --list
 
+[doc("Run one pure provisioning pytest file or exact case.")]
+test-file file case="":
+    @PYTEST_ADDOPTS="--confcutdir=docker/tests" sh -c 'exec ai-test-focus --runner pytest --python "$(command -v python3)" "$@"' sh --file {{quote(file)}} {{if case == "" { "" } else { "--case " + quote(case) }}}
+
 [private]
 research-environment-sync: research-environment-venv research-environment-sage research-environment-repositories research-environment-lean research-environment-math research-environment-pip-check
 
