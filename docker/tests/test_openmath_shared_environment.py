@@ -13,10 +13,22 @@ from unittest.mock import patch
 
 
 RUNNER = Path(__file__).resolve().parents[1] / "sage-image.py"
+SMALL_EXPORT = Path(__file__).resolve().parent / "fixtures" / "sandbox-boundary.ndjson"
 spec = importlib.util.spec_from_file_location("sage_image", RUNNER)
 assert spec is not None and spec.loader is not None
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
+
+
+def write_small_export(project):
+    (project / "lakefile.toml").write_text(
+        'name = "sandbox_boundary"\ndefaultTargets = ["SandboxBoundary"]\n\n[[lean_lib]]\nname = "SandboxBoundary"\n'
+    )
+    (project / "lake-manifest.json").write_text('{"version":"1.3.0","packages":[]}\n')
+    (project / "SandboxBoundary.lean").write_text(
+        "theorem two_plus_two : 2 + 2 = 4 := by decide\n"
+    )
+    (project / "statement.ndjson").write_bytes(SMALL_EXPORT.read_bytes())
 
 
 class OpenMathSharedEnvironmentTest(unittest.TestCase):
@@ -193,45 +205,8 @@ class OpenMathSharedEnvironmentTest(unittest.TestCase):
                 f"exec {shlex.quote(str(toolchain / 'bin/lake'))} \"$@\"\n"
             )
             driver.chmod(0o755)
-            (project / "lakefile.toml").write_text(
-                'name = "sandbox_boundary"\ndefaultTargets = ["SandboxBoundary"]\n\n[[lean_lib]]\nname = "SandboxBoundary"\n'
-            )
-            (project / "lake-manifest.json").write_text(
-                '{"version":"1.3.0","packages":[]}\n'
-            )
-            (project / "SandboxBoundary.lean").write_text(
-                "theorem two_plus_two : 2 + 2 = 4 := by decide\n"
-            )
             path = f"{driver.parent}:{toolchain / 'bin'}:/usr/local/bin:/usr/bin:/bin"
-            build = project / ".lake/build/lib/lean"
-            build.mkdir(parents=True)
-            subprocess.run(
-                [
-                    str(toolchain / "bin/lean"),
-                    "-o",
-                    str(build / "SandboxBoundary.olean"),
-                    "SandboxBoundary.lean",
-                ],
-                cwd=project,
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=True,
-            )
-            exported = subprocess.run(
-                [
-                    str(toolchain / "bin/leanexport"),
-                    "SandboxBoundary",
-                    "--",
-                    "two_plus_two",
-                ],
-                cwd=project,
-                env={"PATH": path, "LEAN_PATH": str(build), "HOME": str(project)},
-                capture_output=True,
-                timeout=15,
-                check=True,
-            )
-            (project / "statement.ndjson").write_bytes(exported.stdout)
+            write_small_export(project)
             completed = subprocess.run(
                 [
                     sys.executable,
@@ -284,6 +259,110 @@ class OpenMathSharedEnvironmentTest(unittest.TestCase):
                 driver_namespaces,
                 [os.readlink("/proc/self/ns/user"), os.readlink("/proc/self/ns/mnt")],
             )
+
+    def test_paranoid_check_handles_missing_run_user_with_real_bwrap(self):
+        toolchain = Path.home() / ".elan/toolchains/leanprover--lean4---v4.37.0-rc2"
+        self.assertTrue(toolchain.is_dir(), toolchain)
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            project = base / "project"
+            project.mkdir()
+            rootfs = base / "rootfs"
+            (rootfs / "work").mkdir(parents=True)
+            (rootfs / "var").mkdir()
+            (rootfs / "run").mkdir()
+            for mount_point in (
+                "usr",
+                "bin",
+                "lib",
+                "lib64",
+                "etc",
+                "home",
+                "root",
+                "proc",
+                "dev",
+                "tmp",
+            ):
+                (rootfs / mount_point).mkdir()
+            (rootfs / "home" / Path.home().name).mkdir()
+            marker = rootfs / "var/marker"
+            marker.write_text("preserve-var\n")
+            self.assertFalse((rootfs / "run/user").exists())
+            home = base / "reader-home"
+            home.mkdir()
+            path = f"{toolchain / 'bin'}:/usr/local/bin:/usr/bin:/bin"
+            write_small_export(project)
+            completed = subprocess.run(
+                [
+                    "bwrap",
+                    "--ro-bind",
+                    str(rootfs),
+                    "/",
+                    "--bind",
+                    "/usr",
+                    "/usr",
+                    "--bind",
+                    "/bin",
+                    "/bin",
+                    "--bind",
+                    "/lib",
+                    "/lib",
+                    "--bind",
+                    "/lib64",
+                    "/lib64",
+                    "--bind",
+                    "/etc",
+                    "/etc",
+                    "--bind",
+                    str(Path.home()),
+                    str(Path.home()),
+                    "--bind",
+                    str(project),
+                    "/work",
+                    "--bind",
+                    str(home),
+                    "/root",
+                    "--proc",
+                    "/proc",
+                    "--dev",
+                    "/dev",
+                    "--tmpfs",
+                    "/tmp",
+                    "--chdir",
+                    "/work",
+                    "--setenv",
+                    "PATH",
+                    path,
+                    "--",
+                    "/usr/bin/python3",
+                    str(RUNNER),
+                    "--rootfs",
+                    "/",
+                    "run",
+                    "--env",
+                    f"PATH={path}",
+                    "--",
+                    "lake",
+                    "check",
+                    "--from-export",
+                    "statement.ndjson",
+                    "--paranoid",
+                    "--json",
+                ],
+                cwd=project,
+                capture_output=True,
+                text=True,
+                timeout=55,
+                check=False,
+            )
+            self.assertEqual(
+                completed.returncode, 0, completed.stdout + completed.stderr
+            )
+            self.assertTrue((rootfs / "run/user").exists() is False)
+            self.assertEqual(marker.read_text(), "preserve-var\n")
+            report = json.loads(completed.stdout)
+            self.assertEqual(report["judgement"], "accepted")
+            self.assertTrue(report["sandboxed"])
 
 
 if __name__ == "__main__":
