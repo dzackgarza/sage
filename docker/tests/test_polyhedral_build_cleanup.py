@@ -2,6 +2,8 @@ from pathlib import Path
 import shlex
 import subprocess
 
+import pytest
+
 
 def _write_program(source_dir: Path, program: str, message: str) -> None:
     source_dir.mkdir(parents=True)
@@ -80,3 +82,31 @@ def test_polyhedral_objects_are_removed_after_programs_are_installed(
 
     for source_dir in (indefinite_dir, spectra_dir):
         assert _regular_file_names(source_dir) == ["Makefile", "main.cpp"]
+
+
+def test_failed_polyhedral_object_scan_stops_the_build(tmp_path: Path) -> None:
+    spectra_dir = tmp_path / "src_spectra"
+    nonexistent_indefinite = tmp_path / "nonexistent_indefinite"
+    _write_program(spectra_dir, "ComputeChromaticLowerBounds", "spectra-installed")
+    dockerfile = (
+        Path(__file__).resolve().parents[1] / "research-environment.Dockerfile"
+    ).read_text(encoding="utf-8")
+    guard = next(
+        line.removeprefix("RUN ")
+        for line in dockerfile.splitlines()
+        if "polyhedral_common/src_indefinite" in line and "-print -quit" in line
+    )
+    guard = guard.replace(
+        "/repos/polyhedral_common/src_indefinite",
+        shlex.quote(str(nonexistent_indefinite)),
+    ).replace("/repos/polyhedral_common/src_spectra", shlex.quote(str(spectra_dir)))
+
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        subprocess.run(
+            ["bash", "-e", "-u", "-o", "pipefail", "-c", guard],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    assert failure.value.returncode != 0
