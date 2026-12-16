@@ -292,6 +292,9 @@ class OpenMathSharedEnvironmentTest(unittest.TestCase):
             home.mkdir()
             path = f"{toolchain / 'bin'}:/usr/local/bin:/usr/bin:/bin"
             write_small_export(project)
+            launcher = project / "sage-image.py"
+            launcher.write_bytes(RUNNER.read_bytes())
+            launcher.chmod(0o755)
             completed = subprocess.run(
                 [
                     "bwrap",
@@ -335,7 +338,7 @@ class OpenMathSharedEnvironmentTest(unittest.TestCase):
                     path,
                     "--",
                     "/usr/bin/python3",
-                    str(RUNNER),
+                    "/work/sage-image.py",
                     "--rootfs",
                     "/",
                     "run",
