@@ -58,6 +58,7 @@ RUN apt-get update \
 
 RUN apt-get update \
  && apt-get install -y texlive-full pdf2svg poppler-utils inkscape nodejs unzip xz-utils \
+    libwebkit2gtk-4.1-0 xvfb xauth xdotool strace dbus \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 
