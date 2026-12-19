@@ -981,11 +981,11 @@ print(f"node {node_version}")
 
 import ctypes.util
 
-desktop_test_tools = ["Xvfb", "xvfb-run", "xauth", "xdotool", "strace", "dbus-run-session"]
+desktop_test_tools = ["Xvfb", "xvfb-run", "xauth", "xdotool", "strace", "dbus-run-session", "gio"]
 absent = [tool for tool in desktop_test_tools if shutil.which(tool) is None]
 assert not absent, f"the image carries no {absent}"
 assert ctypes.util.find_library("webkit2gtk-4.1"), "the image carries no WebKitGTK 4.1"
-print("Tauri desktop tests: WebKitGTK 4.1, Xvfb, xauth, xdotool, strace and D-Bus are present")
+print("Tauri desktop tests: WebKitGTK 4.1, Xvfb, xauth, xdotool, strace, D-Bus and gio are present")
 
 
 print(version())
