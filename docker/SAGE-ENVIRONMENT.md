@@ -84,6 +84,17 @@ Provision that cache with `fetch` after establishing enough disk space for the
 unpacked image and its largest compressed layer. The OpenMath setup recipe
 installs these links from the owned Sage checkout.
 
+`lake check --from-export` and `lake comparator` with both `--challenge-from-export`
+and `--solution-from-export` are the exception. Lake sandboxes every kernel checker
+with its own `bwrap`, and Ubuntu's `bwrap-userns-restrict` profile forbids a `bwrap`
+inside another one. These two forms load no workspace, so the `lake` launcher runs
+the image's `/opt/elan/bin/lake` on the host with `ELAN_HOME` at the image's
+`/opt/elan`, and Lake's sandbox is the only `bwrap` level. Its `COMPARATOR_BWRAP`
+runs the host `bwrap` with Lake's arguments in order and adds `--tmpfs /run --dir
+/run/user` right after Lake's `--ro-bind / /`: Lake mounts a tmpfs on `/run/user`,
+which a host may not have, and later covers all of `/run`, so the sandbox is the
+same. Every other `lake` command runs inside the image.
+
 `check` runs the environment check of the image, which its build runs too:
 
 ```sh

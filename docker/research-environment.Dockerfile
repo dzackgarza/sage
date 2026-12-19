@@ -262,6 +262,7 @@ COPY docker/research-repositories.txt /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
 COPY docker/provision-math-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache bash docker/provision-math-packages.sh
+RUN output="$(find /repos/polyhedral_common/src_indefinite /repos/polyhedral_common/src_spectra -maxdepth 1 -type f -name '*.o' -print -quit)" && test -z "$output"
 RUN --mount=type=cache,target=/ccache just research-environment-sage enabled
 COPY docker/test_math_environment.py /sage/docker/
 RUN /sage/.venv/bin/python -m pytest docker/test_math_environment.py
