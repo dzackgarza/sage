@@ -235,10 +235,6 @@ def test_a_base_without_a_source_revision_still_builds_incrementally(fixture):
     assert result.kinds == ["kind=incremental"], result.kinds
 
 
-@pytest.mark.skipif(
-    not os.environ.get("SAGE_SELECTOR_TEST_IMAGE"),
-    reason="set SAGE_SELECTOR_TEST_IMAGE to a published zstd image whose Mathlib head has moved",
-)
 def test_selection_uses_the_revision_resolved_at_build_start(tmp_path):
     """A real published OCI label is the selected revision; Git master has since moved.
 

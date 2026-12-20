@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
 
 record_path = Path("/opt/lean-image.json")
@@ -162,80 +163,68 @@ for directory in checkouts:
     assert consumer_toolchain.is_file() and consumer_toolchain.read_text(encoding="utf-8").strip() == pinned_toolchain, (
         f"{directory} does not use the image's toolchain {pinned_toolchain} at {image_revision}",
     )
-    tracked = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.lean"], cwd=directory,
-        capture_output=True, text=True, check=True,
-    ).stdout.split("\0")
-    source_dirs = {
-        parent for name in tracked if name and not name.startswith(".")
-        for parent in Path(name).parents if parent != Path(".")
-    }
-    source_dirs.add(Path("."))
-    source_dirs.update(
-        Path(name).with_suffix("") for name in tracked
-        if name and not name.startswith(".") and Path(name).name != "lakefile.lean"
-    )
-    source_dirs = sorted(
-        source_dirs, key=lambda path: (not (directory / path).is_dir(), len(path.parts), str(path)),
-    )
-    rejected = []
-    for source_dir in source_dirs:
-        probe_dir = directory / source_dir
-        if (not probe_dir.resolve().is_relative_to(directory.resolve())
-                or (probe_dir.exists() and not probe_dir.is_dir())):
-            continue
-        created = not probe_dir.exists()
-        if created:
-            probe_dir.mkdir()
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".lean", prefix="SageImageMathlibCheck_",
-            dir=probe_dir, delete=False,
-        ) as handle:
-            handle.write("import Mathlib\n#check (Nat.add_comm : ∀ a b : Nat, a + b = b + a)\n")
-            checkout_file = Path(handle.name)
-        target = str(checkout_file.relative_to(directory))
-        try:
-            built = subprocess.run(
-                ["lake", "build", f"{checkout_file}:olean"], cwd=directory,
-                capture_output=True, text=True, check=False, timeout=3600,
-            )
-            if built.returncode != 0:
-                if any(
-                    f"unknown module {word}path `{checkout_file}`" in built.stderr
-                    for word in ("source ", "")
-                ):
-                    rejected.append(target)
-                    continue
-                raise SystemExit(
-                    f"{directory} does not build against Mathlib {image_revision} "
-                    f"(sage#13): lake build {target}:olean exited {built.returncode}:"
-                    f"\n{built.stdout[-4000:]}{built.stderr[-4000:]}"
-                )
-            print(f"lake build {target}:olean in {directory} against Mathlib {image_revision}: exit 0")
-            print(built.stdout.strip())
-            elaborated = subprocess.run(
-                ["lake", "env", "lean", target], cwd=directory,
-                capture_output=True, text=True, check=False, timeout=1800,
-            )
-            if elaborated.returncode != 0 or "Nat.add_comm" not in elaborated.stdout:
-                raise SystemExit(
-                    f"{directory} does not build against Mathlib {image_revision} "
-                    f"(sage#13): lake env lean exited {elaborated.returncode}:"
-                    f"\n{elaborated.stdout[-2000:]}{elaborated.stderr[-2000:]}"
-                )
-            check_consumer_resolution(directory)
-            print(f"import Mathlib in {directory}: {elaborated.stdout.strip().splitlines()[-1]}")
-            break
-        except subprocess.TimeoutExpired as error:
-            raise SystemExit(
-                f"{directory}: {error.cmd} timed out against Mathlib {image_revision}"
-            ) from error
-        finally:
-            checkout_file.unlink()
-            if created:
-                probe_dir.rmdir()
-    else:
-        raise SystemExit(
-            f"{directory}: no Lake module target for an import Mathlib probe against "
-            f"{image_revision}; rejected targets: {rejected}"
+    with tempfile.TemporaryDirectory() as temporary:
+        config = Path(temporary) / "lakefile.toml"
+        translated = subprocess.run(
+            ["lake", "translate-config", "toml", str(config)], cwd=directory,
+            capture_output=True, text=True, check=False, timeout=900,
         )
+        if translated.returncode:
+            raise SystemExit(
+                f"{directory}: Lake configuration failed against Mathlib {image_revision}: "
+                f"{translated.stdout}{translated.stderr}"
+            )
+        package = tomllib.loads(config.read_text(encoding="utf-8"))
+    libraries = package.get("lean_lib", [])
+    if not libraries:
+        raise SystemExit(f"{directory}: no Lean library for the Mathlib {image_revision} probe")
+    library = libraries[0]
+    root = library.get("roots", [library["name"]])[0]
+    probe_dir = (
+        directory / package.get("srcDir", ".") / library.get("srcDir", ".")
+        / Path(*root.split("."))
+    ).resolve()
+    if not probe_dir.is_relative_to(directory.resolve()):
+        raise SystemExit(f"{directory}: library root {probe_dir} outside checkout at {image_revision}")
+    created = not probe_dir.exists()
+    probe_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".lean", prefix="SageImageMathlibCheck_",
+        dir=probe_dir, delete=False,
+    ) as handle:
+        handle.write("import Mathlib\n#check (Nat.add_comm : ∀ a b : Nat, a + b = b + a)\n")
+        checkout_file = Path(handle.name)
+    target = str(checkout_file.relative_to(directory))
+    try:
+        built = subprocess.run(
+            ["lake", "build", f"{checkout_file}:olean"], cwd=directory,
+            capture_output=True, text=True, check=False, timeout=3600,
+        )
+        if built.returncode != 0:
+            raise SystemExit(
+                f"{directory} does not build against Mathlib {image_revision} "
+                f"(sage#13): lake build {target}:olean exited {built.returncode}:"
+                f"\n{built.stdout[-4000:]}{built.stderr[-4000:]}"
+            )
+        print(f"lake build {target}:olean in {directory} against Mathlib {image_revision}: exit 0")
+        print(built.stdout.strip())
+        elaborated = subprocess.run(
+            ["lake", "env", "lean", target], cwd=directory,
+            capture_output=True, text=True, check=False, timeout=1800,
+        )
+        if elaborated.returncode != 0 or "Nat.add_comm" not in elaborated.stdout:
+            raise SystemExit(
+                f"{directory} does not build against Mathlib {image_revision} "
+                f"(sage#13): lake env lean exited {elaborated.returncode}:"
+                f"\n{elaborated.stdout[-2000:]}{elaborated.stderr[-2000:]}"
+            )
+        check_consumer_resolution(directory)
+        print(f"import Mathlib in {directory}: {elaborated.stdout.strip().splitlines()[-1]}")
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(
+            f"{directory}: {error.cmd} timed out against Mathlib {image_revision}"
+        ) from error
+    finally:
+        checkout_file.unlink()
+        if created:
+            probe_dir.rmdir()

@@ -176,16 +176,13 @@ jobs:
           printf 'full image=%s\nOCI source=%s\nOCI Mathlib=%s\nselected Mathlib=%s\n' "$image" "$source" "$mathlib" "$SELECTED_MATHLIB"
           printf 'SAGE_IMAGE=%s\nEXPECTED_MATHLIB_REVISION=%s\n' "$image" "$mathlib" >> "$GITHUB_ENV"
           test "$(docker run --rm "$image" cat /sage/.spinor-source-revision)" = "$source"
-      - name: Verify published shared Mathlib revision, toolchain and each checkout's Lake build
-        run: |
-          docker run --rm -e EXPECTED_MATHLIB_REVISION "$SAGE_IMAGE" \
-            /sage/.venv/bin/python /sage/docker/check-lean-environment.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run the distinct shipped and consumer revision fixture on the full artifact
+      - name: Check Lake builds, failure diagnostics and distinct checkout revisions on the full image
         run: |
           python -m pip install pytest pyyaml
+          python -m pytest --confcutdir=docker/tests -q -s docker/tests/test_shared_lean_project_check.py
           python -m pytest --confcutdir=docker/tests -q -s docker/tests/test_consumer_checkout_revision.py
   consumer-mathematics:
     needs: publish
