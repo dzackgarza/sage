@@ -691,7 +691,7 @@ unknown = [word for word in sys.argv[1:] if word.startswith("-")]
 assert not unknown, f"unknown argument(s): {unknown}"
 
 subprocess.run(
-    [sys.executable, str(Path(__file__).with_name("check-lean-environment.py"))],
+    [sys.executable, str(Path(sys.argv[0]).resolve().with_name("check-lean-environment.py"))],
     check=True,
 )
 
