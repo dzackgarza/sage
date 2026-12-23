@@ -532,3 +532,51 @@ for its steps are here, keyed by step name.
 | Reproduce the stage-1 research records, and Reproduce the stage-1 known-family records | `coble_I18_vinberg-chamber` is the stage-2 record: Vinberg's algorithm on I_{1,8} with candidates k_0 ≥ 1, nine walls, and its printed Gram matrix is the comparison target. The step compares the whole body after the provenance block. Two forms of elapsed time are removed before the comparison and printed as diagnostics: a trailing `(152 s)`, and prose such as `materialised in 29.8s` or `built in 295 s` (sage#16; run 42362483952 on `coble_isotropic_orbits`). Each other character is compared, and a changed mathematical value fails the step with its diff. |
 | Read the I_{1,8} chamber with CoxIter | `set -e` is necessary: the acceptance is a Python assertion, and without it a failed comparison falls through and the step stays green. CoxIter reads a graph file whose first line is the vertex count, then one `<a> <b> <order>` per edge. A research record is not that format: in run 42362483952 CoxIter read the digits of the first root line as a vertex count and reported an eight-vertex simplex. The step builds the graph from the `walls: 9` line and the `edges (i, j, label)` list of the record. The verdict of the engine (cocompactness, covolume, characteristic) is evidence, not a gate, so that call may exit non-zero. The acceptance is the reading: the Coxeter matrix that `-pcm` prints (m_ij = 2 where there is no edge) must equal, entry by entry, the matrix of the edge list of the record, and that call must exit 0. |
 | Show the layer media types it published | The step reads the digest that a runner pulls and the compression of its layers. |
+
+
+### OpenMath shared release
+
+OpenMath uses the existing project writer (UID 1879048200) and its published
+`openmath-env` tree, not a reader's personal image cache. The existing Sage
+publisher supplies `release.json` there with the approved `image`, full
+`manifest` and `config` SHA-256 digests, and full source `revision`. The
+launcher compares that record with the installed `image.json` stamp and the
+accessible `rootfs`; `info` reports `shared_release` and `rootfs` only for this
+verified path. Setup never selects a digest. An absent or conflicting record,
+unreadable tree, or nonmatching installation stops the consumer. Only the
+approved writer may invoke `fetch`, with the approved manifest under the
+existing image lock; no consumer invocation implicitly fetches. The writer
+must preserve each live installation until its affected consumers have passed.
+
+The launchers use a read-only image root and per-project writable state.
+`readiness`, invoked in the assigned worktree, verifies the shared release,
+workspace lock and toolchain and probes the tools and Bubblewrap namespace.
+`shared-packages` reports the names of matching Lake packages after applying
+native `.lake/package-overrides.json` path entries. Existing unrelated entries
+are preserved. A missing manifest, incompatible shared pin, conflicting entry,
+or attempted shared update is an error, not permission to repin or fetch.
+Ordinary `lake` and `lean` calls apply the same check. Ordinary `pandoc`,
+`quarto`, TeX and `pdf2svg` launchers select the same image. The receipt does
+not replace an assigned-UID consumer's actual build, checker, or floor result.
+
+### Lake statement checking
+
+The trusted Lake driver for `lake check` and `lake comparator` runs directly in
+its caller's namespace, with its tools resolved through the approved rootfs or
+explicit binds, rather than beneath the launcher's ordinary image Bubblewrap.
+The assigned checkout and its writable `.lake` output remain at their original
+paths. Lake still evaluates, builds, exports and checks the adversarial code in
+its own real Bubblewrap sandbox. No `--inadvisably-no-sandbox` mode or external
+replay substitutes for this check. All other image commands retain the ordinary
+outer namespace, read-only shared rootfs and per-reader writable state.
+
+`docker/sage-comparator-bwrap.py` is Lake's real `COMPARATOR_BWRAP` executable.
+It invokes Bubblewrap with Lake's official arguments and inserts only a fresh
+`--tmpfs /run` immediately after the initial `--ro-bind / /`, so the subsequent
+`--tmpfs /run/user` has a mountable parent on a read-only or unpopulated root.
+It changes no other mount, environment, network, exporter, checker, theorem,
+configuration or permitted axiom, and it creates no host directory. A launch
+failure is distinct from a mathematical rejection. The small-export regression
+in `docker/tests/test_openmath_shared_environment.py` executes the actual
+paranoid check through this path; the `no-runtime` image job repeats that path
+inside the published environment.

@@ -438,6 +438,41 @@ jobs:
           ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" check
 
 '
+      - name: Prepare a real small export in the published image
+        if: steps.runtime.outputs.supported == 'true'
+        env:
+          IMAGE: ${{ github.repository_owner }}/sage
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+          FIXTURE: ${{ runner.temp }}/openmath-comparator
+        run: |
+          set -euo pipefail
+          mkdir -p "$FIXTURE/.lake/build/lib/lean"
+          printf 'theorem two_plus_two : 2 + 2 = 4 := by decide\n' > "$FIXTURE/SandboxBoundary.lean"
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" run --bind "$FIXTURE:$FIXTURE" --chdir "$FIXTURE" -- /opt/elan/bin/lean -o "$FIXTURE/.lake/build/lib/lean/SandboxBoundary.olean" "$FIXTURE/SandboxBoundary.lean"
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" run --bind "$FIXTURE:$FIXTURE" --chdir "$FIXTURE" --env "LEAN_PATH=$FIXTURE/.lake/build/lib/lean" -- /opt/elan/bin/leanexport SandboxBoundary -- two_plus_two > "$FIXTURE/statement.ndjson"
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" info
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" run -- lake env lean --version
+      - name: Run the canonical launcher paranoid check with one real comparator sandbox
+        if: steps.runtime.outputs.supported == 'true'
+        env:
+          IMAGE: ${{ github.repository_owner }}/sage
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+          FIXTURE: ${{ runner.temp }}/openmath-comparator
+        run: |
+          set -euo pipefail
+          ./docker/sage-image.py --image "$IMAGE" --reference "$IMAGE_TAG" run --bind "$FIXTURE:$FIXTURE" --chdir "$FIXTURE" -- lake check --from-export "$FIXTURE/statement.ndjson" --paranoid --json | tee "$FIXTURE/report.json"
+          /usr/bin/python3 - "$FIXTURE/report.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as stream:
+              document = json.load(stream)
+          assert document['sandboxed'] is True
+          assert document['judgement'] == 'accepted'
+          kernels = document['report']['kernel_reports']
+          assert len(kernels) == 6
+          assert all(step['judgement'] == 'success' for step in kernels.values())
+          PY
   zstd-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.zstd_probe
     runs-on: ubuntu-latest
