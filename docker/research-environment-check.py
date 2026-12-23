@@ -683,8 +683,6 @@ oscar_stdout = kernel_stdout(
 )
 assert oscar_stdout.splitlines()[-1] == "2 true", oscar_stdout
 
-# Native `lake check` and `lake comparator` use this executable for their sandbox.
-# Namespace creation also depends on the consumer runtime's security policy.
 subprocess.run(["bwrap", "--version"], check=True, timeout=10)
 
 import json
@@ -692,151 +690,10 @@ import json
 unknown = [word for word in sys.argv[1:] if word.startswith("-")]
 assert not unknown, f"unknown argument(s): {unknown}"
 
-record_path = Path("/opt/lean-image.json")
-record = json.loads(record_path.read_text(encoding="utf-8"))
-project = Path(record["project"])
-assert project == Path("/opt/mathlib"), (
-    f"the image's Lean project is {project}, not /opt/mathlib", record,
+subprocess.run(
+    [sys.executable, str(Path(sys.argv[0]).resolve().with_name("check-lean-environment.py"))],
+    check=True,
 )
-assert record["master_head_at_resolution"] == record["revision"], (
-    "the build resolved one Mathlib revision and checked out another",
-    record["master_head_at_resolution"], record["revision"],
-)
-
-
-def git_head(directory: Path) -> str | None:
-    result = subprocess.run(
-        ["git", "-C", str(directory), "rev-parse", "--verify", "--quiet", "HEAD"],
-        capture_output=True, text=True, check=False,
-    )
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
-def pins_of(directory: Path) -> dict[str, str]:
-    """Every git package a project's manifest pins, by name: one flat closure."""
-    manifest = json.loads((directory / "lake-manifest.json").read_text(encoding="utf-8"))
-    return {
-        package["name"]: package["rev"]
-        for package in manifest["packages"]
-        if package.get("type") == "git"
-    }
-
-
-def build_dir(directory: Path) -> Path:
-    return directory / ".lake" / "build" / "lib" / "lean"
-
-
-head = git_head(project)
-assert head == record["revision"], (
-    "the shared project is not the revision the image recorded",
-    head, record["revision"],
-)
-
-pinned_toolchain = (project / "lean-toolchain").read_text(encoding="utf-8").strip()
-assert pinned_toolchain == record["toolchain"], (
-    "the toolchain the recorded Mathlib revision pins is not the one the image records",
-    pinned_toolchain, record["toolchain"],
-)
-settings = Path("/opt/elan/settings.toml")
-assert settings.is_file(), settings
-assert f'default_toolchain = "{record["toolchain"]}"' in settings.read_text(
-    encoding="utf-8"
-), (
-    "the image's default toolchain is not the one its shared Mathlib project pins",
-    settings.read_text(encoding="utf-8").strip(), record["toolchain"],
-)
-
-mathlib_olean = build_dir(project) / "Mathlib.olean"
-assert mathlib_olean.is_file(), (
-    f"{project} carries no built Mathlib; docker/provision-lean-packages.sh did not finish"
-)
-closure = {}
-for name, revision in sorted(pins_of(project).items()):
-    directory = project / ".lake" / "packages" / name
-    assert directory.is_dir(), (f"{directory} is missing from the shared project", name)
-    found = git_head(directory)
-    assert found == revision, (
-        f"{directory} is at {found}, not the {revision} the shared project pins", name,
-    )
-    assert build_dir(directory).is_dir(), (
-        f"{directory} carries no build directory; the closure was not built in the one project",
-        name,
-    )
-    closure[name] = directory
-print(
-    f"the shared Lean project: mathlib {record['revision'][:12]} on {record['toolchain']}"
-    f" (head resolved at {record.get('resolved', 'an unrecorded time')}),"
-    f" closure built in {project}: {', '.join(sorted(closure))}"
-)
-
-lake_env_version = subprocess.run(
-    ["lake", "env", "lean", "--version"], cwd=project, capture_output=True, text=True,
-    check=True, timeout=900,
-).stdout.strip()
-expected_version = record["toolchain"].rsplit(":", 1)[-1].lstrip("v")
-assert expected_version in lake_env_version, (lake_env_version, record["toolchain"])
-print(f"lake env lean --version in {project}: {lake_env_version.splitlines()[0]}")
-
-built = subprocess.run(
-    ["lake", "build", "Mathlib"], cwd=project, capture_output=True, text=True,
-    check=False, timeout=3600,
-)
-if built.returncode != 0:
-    raise SystemExit(
-        f"lake build Mathlib failed in {project} (exit {built.returncode}):\n"
-        f"{built.stdout[-4000:]}{built.stderr[-4000:]}"
-    )
-print(f"lake build Mathlib in {project}: exit 0")
-
-with tempfile.NamedTemporaryFile(
-    "w", suffix=".lean", prefix="mathlib-import-", delete=False
-) as handle:
-    handle.write("import Mathlib\n#check (Nat.add_comm : \u2200 a b : Nat, a + b = b + a)\n")
-    import_file = handle.name
-try:
-    elaborated = subprocess.run(
-        ["lake", "env", "lean", import_file], cwd=project,
-        capture_output=True, text=True, check=True, timeout=1800,
-    ).stdout.strip()
-    assert "Nat.add_comm" in elaborated, elaborated
-finally:
-    Path(import_file).unlink()
-print(f"import Mathlib in {project}: {elaborated.splitlines()[-1]}")
-
-image_revision = record["revision"]
-checkouts = [
-    directory for directory in sorted(Path("/repos").iterdir())
-    if directory.is_dir() and not directory.name.startswith(".")
-    and (directory / "lake-manifest.json").is_file()
-]
-assert checkouts, "the image carries no Lean checkout under /repos"
-for directory in checkouts:
-    with tempfile.NamedTemporaryFile(
-        "w", suffix=".lean", prefix="mathlib-import-", delete=False
-    ) as handle:
-        handle.write("import Mathlib\n#check (Nat.add_comm : \u2200 a b : Nat, a + b = b + a)\n")
-        checkout_file = handle.name
-    try:
-        elaborated = subprocess.run(
-            ["lake", "env", "lean", checkout_file], cwd=directory,
-            capture_output=True, text=True, check=False, timeout=1800,
-        )
-        if elaborated.returncode != 0:
-            raise SystemExit(
-                f"{directory} does not build against the Mathlib the image carries, and "
-                f"the image's check fails loudly for it (sage#13): lake env lean exited "
-                f"{elaborated.returncode} there, and the image carries {image_revision}:"
-                f"\n{elaborated.stdout[-2000:]}{elaborated.stderr[-2000:]}"
-            )
-        if "Nat.add_comm" not in elaborated.stdout:
-            raise SystemExit(
-                f"{directory} does not build against the Mathlib the image carries, and "
-                f"the image's check fails loudly for it (sage#13): it carries "
-                f"{image_revision}"
-            )
-    finally:
-        Path(checkout_file).unlink()
-    print(f"import Mathlib in {directory}: {elaborated.stdout.strip().splitlines()[-1]}")
 
 import shutil
 
@@ -847,7 +704,7 @@ crossref = subprocess.run(
 )
 assert "See fig. 1." in " ".join(crossref.stdout.split()), crossref.stdout
 
-document_tools = ["quarto", "pandoc", "pdf2svg", "pdftoppm", "kpsewhich", "node", "lualatex"]
+document_tools = ["quarto", "pandoc", "pdf2svg", "pdftoppm", "inkscape", "kpsewhich", "node", "lualatex"]
 absent = [tool for tool in document_tools if shutil.which(tool) is None]
 assert not absent, f"the image carries no {absent}"
 
@@ -980,6 +837,14 @@ node_version = subprocess.run(
 ).stdout.strip()
 assert node_version.startswith("v"), node_version
 print(f"node {node_version}")
+
+import ctypes.util
+
+desktop_test_tools = ["Xvfb", "xvfb-run", "xauth", "xdotool", "strace", "dbus-run-session", "gio"]
+absent = [tool for tool in desktop_test_tools if shutil.which(tool) is None]
+assert not absent, f"the image carries no {absent}"
+assert ctypes.util.find_library("webkit2gtk-4.1"), "the image carries no WebKitGTK 4.1"
+print("Tauri desktop tests: WebKitGTK 4.1, Xvfb, xauth, xdotool, strace, D-Bus and gio are present")
 
 
 print(version())

@@ -1,12 +1,12 @@
 [build-system]
 build-backend = 'mesonpy'
 requires = [
-  'cypari2 >=2.2.1; sys_platform != "win32"',
+  'cypari2 >=2.2.1, !=2.2.7, !=2.2.8; sys_platform != "win32"',
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'gmpy2 >=2.1.5',
   'jinja2',
-  'memory_allocator',
+  'memory_allocator >= 0.2.0',
   'meson >=1.11.2',
   'meson-python',
   'numpy >=2.5',
@@ -28,12 +28,13 @@ classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: Python :: Implementation :: CPython",
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = [
   'conway-polynomials >=0.8',
-  'cypari2 >=2.2.1; sys_platform != "win32"',
+  'cypari2 >=2.2.1, !=2.2.7, !=2.2.8; sys_platform != "win32"',
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'fpylll >=0.5.9; sys_platform != "win32"',
@@ -43,7 +44,7 @@ dependencies = [
   'ipywidgets >=7.5.1',
   'jupyter-client',
   'matplotlib >=3.10.0',
-  'memory_allocator',
+  'memory_allocator >= 0.2.0',
   'mpmath >=1.1.0',
   'networkx >=3.5',
   'numpy >=2.3.0',
@@ -52,12 +53,11 @@ dependencies = [
   'pkgconfig',
   'platformdirs',
   'pplpy >=0.8.6; sys_platform != "win32"',
-  'primecountpy; sys_platform != "win32"',
+  'primecountpy >= 0.2.1; sys_platform != "win32"',
   'ptyprocess > 0.5',
   'requests >=2.13.0',
   'scipy >=1.15',
   'six >=1.15.0',
-  'sphinx >=9.1, <10',
   'sympy >=1.6, <2.0',
   'traitlets',
 ]
@@ -202,15 +202,15 @@ dev = [
   "python-build",
   "ruff",
   "tqdm",
-  "ty >=0.0.12",
+  "ty >=0.0.90",
   "uv",
   "virtualenv >=21.14.13",
-  'cypari2 >=2.2.1; sys_platform != "win32"',
+  'cypari2 >=2.2.1, !=2.2.7, !=2.2.8; sys_platform != "win32"',
   'cysignals >=1.12.1',
   'cython >=3.1.0',
   'gmpy2 >=2.1.5',
   'jinja2',
-  'memory_allocator',
+  'memory_allocator >= 0.2.0',
   'meson-python',
   'numpy >=2.5',
 ]
@@ -218,10 +218,14 @@ docs = [
   "docutils",
   "furo",
   "jupyter-sphinx",
+  "latexcodec",
+  "pybtex >=0.25",
+  "pybtex-docutils >=1.0.2",
   "python-dateutil",
   "sphinx >=9.1, <10",
   "sphinx-copybutton",
   "sphinx-inline-tabs",
+  "sphinxcontrib-bibtex >=2.7, <3",
 ]
 lint = ["flake8-rst-docstrings", "pycodestyle", "relint", "ruff"]
 research-environment = [
@@ -277,7 +281,6 @@ research-environment-tests = [
 ]
 
 [tool.uv.sources]
-cypari2 = { url = "https://github.com/sagemath/cypari2/archive/3d7553e63d88ccafc445fa5cf577dad65a056d88.tar.gz" }
 dzack-research = { git = "https://github.com/dzackgarza/research" }
 jupyter-mcp-server = { git = "https://github.com/dzackgarza/jupyter-mcp-server" }
 latticedb = { git = "https://github.com/dzackgarza/lattice-database" }
@@ -302,6 +305,7 @@ vinal = { git = "https://github.com/dzackgarza/vinal.git" }
 "conflicting-declarations" = "ignore"
 "deprecated" = "ignore"
 "empty-body" = "ignore"
+"import-not-found" = "ignore"
 "inconsistent-mro" = "ignore"
 "index-out-of-bounds" = "ignore"
 "invalid-argument-type" = "ignore"
@@ -332,7 +336,6 @@ vinal = { git = "https://github.com/dzackgarza/vinal.git" }
 "unknown-argument" = "ignore"
 "unresolved-attribute" = "ignore"
 "unresolved-global" = "ignore"
-"unresolved-import" = "ignore"
 "unresolved-reference" = "ignore"
 "unsupported-base" = "ignore"
 "unsupported-operator" = "ignore"

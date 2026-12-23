@@ -2,7 +2,7 @@
 set -euo pipefail
 
 base_image="${BASE_IMAGE:?BASE_IMAGE is required}"
-mathlib_revision="$(git ls-remote https://github.com/leanprover-community/mathlib4 refs/heads/master | awk 'NR == 1 { print $1 }')"
+mathlib_revision="${MATHLIB_REVISION:?MATHLIB_REVISION is required}"
 source_dir="${SOURCE:?SOURCE is required}"
 output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
@@ -11,10 +11,6 @@ select_full() {
     printf 'kind=full\n' >> "${output}"
     exit 0
 }
-
-if [ "${IS_SPINOR:?IS_SPINOR is required}" = "true" ]; then
-    select_full "an isolated spinor image is built from scratch"
-fi
 
 label() {
     docker buildx imagetools inspect "${base_image}" \
@@ -29,8 +25,12 @@ is_revision() {
 }
 
 if ! is_revision "${mathlib_revision}"; then
-    printf 'mathlib4 master did not report a revision: %s\n' "${mathlib_revision}" >&2
+    printf 'MATHLIB_REVISION is not a 40-character revision: %s\n' "${mathlib_revision}" >&2
     exit 1
+fi
+
+if [ "${IS_SPINOR:?IS_SPINOR is required}" = "true" ]; then
+    select_full "an isolated spinor image is built from scratch"
 fi
 
 base_mathlib="$(label dev.dzackgarza.mathlib.revision)"

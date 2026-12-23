@@ -57,7 +57,9 @@ COPY docker/install-research-repositories.sh /sage/docker/
 COPY docker/research-repositories.txt /sage/docker/
 RUN --mount=type=cache,target=/ccache just research-environment-repositories
 COPY docker/provision-lean-packages.sh /sage/docker/
-RUN --mount=type=cache,target=/ccache just research-environment-lean \
+ARG MATHLIB_REVISION
+RUN --mount=type=cache,target=/ccache MATHLIB_REVISION="${MATHLIB_REVISION}" \
+    just research-environment-lean \
  && rm -rf /root/.cache/mathlib
 COPY docker/provision-math-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache bash docker/provision-math-packages.sh

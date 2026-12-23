@@ -59,6 +59,11 @@ OPENMATH_CACHE = OPENMATH_PROJECTS / "p-9fcb4ed7f4b64e008de2ee29a7197bf4" / "ope
 OPENMATH_WRITER_UID = 1879048200
 OPENMATH_COMMANDS = IMAGE_COMMANDS + ("pandoc", "quarto", "pdflatex", "xelatex", "lualatex", "latex", "pdf2svg", "latexmk", "kpsewhich", "bibtex", "biber", "dvisvgm")
 RELEASE_FIELDS = ("image", "manifest", "config", "revision")
+HOST_JUDGEMENTS = {
+    "check": ("--from-export",),
+    "comparator": ("--challenge-from-export", "--solution-from-export"),
+}
+SANDBOX = "bwrap"
 
 ACCEPT_INDEX = "application/vnd.oci.image.index.v1+json"
 ACCEPT_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -522,8 +527,36 @@ def command(
     return subprocess.run(argv, check=False).returncode
 
 
+def judged_from_exports(arguments: list[str]) -> bool:
+    """Whether Lake judges only exports here, so it loads no workspace from the image."""
+    flags = HOST_JUDGEMENTS.get(arguments[0]) if arguments else None
+    return flags is not None and all(flag in arguments for flag in flags)
+
+
+def judge_on_host(rootfs: Path, arguments: list[str]) -> int:
+    """Run the image's Lake on the host, so that its own sandbox is the only bwrap level."""
+    runtime()
+    elan = rootfs / "opt" / "elan"
+    with tempfile.TemporaryDirectory() as directory:
+        bwrap = Path(directory) / SANDBOX
+        bwrap.symlink_to(Path(__file__).resolve())
+        environment = {**os.environ, "ELAN_HOME": str(elan), "COMPARATOR_BWRAP": str(bwrap)}
+        return subprocess.run([str(elan / "bin" / "lake"), *arguments], env=environment, check=False).returncode
+
+
+def lake_sandbox(arguments: list[str]) -> None:
+    """Start Lake's sandbox, first making the /run/user mount point that it covers with a tmpfs."""
+    for index in range(len(arguments) - 2):
+        if arguments[index:index + 3] == ["--ro-bind", "/", "/"]:
+            mount_point = ["--tmpfs", "/run", "--dir", "/run/user"]
+            os.execv(shutil.which("bwrap"), ["bwrap", *arguments[:index + 3], *mount_point, *arguments[index + 3:]])
+    raise SystemExit(f"Lake's sandbox does not bind / read-only: {arguments}")
+
+
 def main(argv: list[str]) -> int:
     invoked = Path(sys.argv[0]).name
+    if invoked == SANDBOX:
+        lake_sandbox(argv)
     shared = openmath()
     image_commands = OPENMATH_COMMANDS if shared else IMAGE_COMMANDS
     if invoked in image_commands:
@@ -532,6 +565,8 @@ def main(argv: list[str]) -> int:
                 f"no research image in {CACHE}; provision it with "
                 f"{Path(__file__).resolve()} fetch before running {invoked}"
             )
+        if invoked == "lake" and judged_from_exports(argv):
+            return judge_on_host(CACHE / "rootfs", argv)
         home = str(Path.home())
         argv = ["run", "--bind", f"{home}:{home}", "--", invoked, *argv]
     parser = argparse.ArgumentParser(prog="sage-image.py", description=__doc__.splitlines()[0])
