@@ -27,6 +27,32 @@ linux/amd64 manifest, and the config that carries the source revision.  A
 consumer that records the manifest digest is unaffected by later rebuilds; a
 consumer that pulls the tag follows `develop`.
 
+### Size
+
+Sizes of the linux/amd64 manifest
+`sha256:090d928b88521d2d1017c6a1fb2c64965966abf45514727214fd07ab91b8addb`
+(built 2026-12-20, read 2026-12-23):
+
+| Quantity | Size | Basis |
+| --- | --- | --- |
+| Download, compressed | 15.3 GB (14.2 GiB) | sum of the layer sizes in the manifest |
+| Unpacked | about 48 GB | estimate |
+
+The estimate decompresses the first 50 MB of each layer, and smaller layers in
+full, and scales each compression ratio to the size of the layer. The four
+largest layers are about 35 GB of the total, and less than 3% of each was
+sampled, so the error can be several GB. The unpacked size was not measured.
+
+This command prints the current download size in bytes:
+
+```sh
+repo=https://ghcr.io/v2/dzackgarza/sage/manifests
+token=$(curl -s 'https://ghcr.io/token?scope=repository:dzackgarza/sage:pull' | jq -r .token)
+get() { curl -s -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.$2.v1+json" "$repo/$1"; }
+digest=$(get develop index | jq -r '.manifests[] | select(.platform.architecture == "amd64").digest')
+get "$digest" manifest | jq '[.layers[].size] | add'
+```
+
 ## Invocations
 
 ### A workstation or CI runner with Docker
