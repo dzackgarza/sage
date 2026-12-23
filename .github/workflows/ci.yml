@@ -1,34 +1,22 @@
-name: CI
+name: Build & Test using uv
 
 on:
-  push:
-    tags:
-      - '*'
-  pull_request:
-    paths:
-      - '**.build'
-      - 'uv.lock'
-      - 'subprojects/**'
-      - '.github/workflows/ci.yml'
-      - 'build/pkgs/*/distros/*.txt'
-  workflow_dispatch:
-    # Allow to run manually
+  workflow_call:
 
 jobs:
   linux:
     name: Build and Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         container:
-          - fedora:41
-          - fedora:42
           - fedora:43
+          - fedora:44
+          - fedora:45
           - debian:forky
           - ghcr.io/void-linux/void-glibc-full
           - archlinux
-          #- ubuntu:22.04 - gap is outdated there (only 4.11)
           - ubuntu:26.04
     container:
       image: ${{ matrix.container }}
@@ -39,31 +27,25 @@ jobs:
           if [ "${{ matrix.container }}" = "ghcr.io/void-linux/void-glibc-full" ]; then
             xbps-install -Syu xbps
             xbps-install -yu
-            # node-based actions require libstdc++.so.6
             xbps-install -Sy libstdc++ bash git
-            # setup-uv needs a version field in os-release to build its cache
-            # key, but rolling-release Void ships none (only ID); give it the
-            # same BUILD_ID that Arch uses (see astral-sh/setup-uv#773)
             echo 'BUILD_ID=rolling' >> /etc/os-release
           fi
           if [ "${{ matrix.container }}" = "archlinux" ]; then
-            # The archlinux container is configured to not install docs by default
-            # but we need the maxima help to be in place
             sed -i '/^NoExtract/d' /etc/pacman.conf
           fi
           if [ "${{ matrix.container }}" = "ubuntu:22.04" ]; then
             apt-get update
             apt-get install -y git
           fi
+          mkdir /sage
+          ln -s /usr /sage/.venv
 
       - name: Checkout code
         uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@v10.3.3
 
-      # We cannot use the setup python action because it doesn't support all containers
-      # https://github.com/actions/setup-python/issues/527
       - name: Set up Python
         run: |
           uv python install
@@ -81,11 +63,8 @@ jobs:
           if [ "$SYSTEM" = "fedora" ]; then
               dnf install -y git
 
-              # Need to use --setopt=tsflags="" to avoid errors with gphelp
               dnf install -y pari-gp --setopt=tsflags=""
 
-              # Mitigate upstream packaging bug: https://bugzilla.redhat.com/show_bug.cgi?id=2332429
-              # by swapping the incorrectly installed OpenCL-ICD-Loader for the expected ocl-icd
               dnf -y swap --repo='fedora' OpenCL-ICD-Loader ocl-icd
           fi
 
@@ -94,7 +73,6 @@ jobs:
 
       - name: Build
         run: |
-          # Install build dependencies manually as workaround for https://github.com/astral-sh/uv/issues/1516
           uv sync --frozen --inexact --no-install-project -v
           uv sync --frozen --inexact --no-build-isolation -v
 
@@ -106,8 +84,6 @@ jobs:
         id: clear-container-name
         if: failure() || success()
         run: |
-            # Output the container name, but with ":" and "/" replaced by "-"
-            # This is needed to avoid issues with the upload-artifact action
             CONTAINER_NAME=$(echo "${{ matrix.container }}" | tr ':/' '--')
             echo "CONTAINER_NAME=$CONTAINER_NAME" >> $GITHUB_OUTPUT
 
@@ -117,8 +93,8 @@ jobs:
         with:
           name: ${{ steps.clear-container-name.outputs.CONTAINER_NAME }}-log
           path: |
-            build/cp313/meson-logs/
-            build/cp313/meson-info/
+            builddir/meson-logs/
+            builddir/meson-info/
 
   macos:
     name: Build and Test (${{ matrix.runner }})
@@ -129,19 +105,18 @@ jobs:
         runner:
           - macos-15
           - macos-26
-          - darwin-27
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@v10.3.3
 
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.14'
 
       - name: Install dependencies
         run: |
@@ -151,7 +126,6 @@ jobs:
           brew tap macaulay2/tap
           brew tap apaffenholz/polymake
           brew trust --tap dimpase/tap dimpase/gap macaulay2/tap apaffenholz/polymake
-          # Replace core PARI and data packages with the matching tap formulae.
           for formula in pari pari-elldata pari-galdata pari-galpol pari-seadata; do
             if brew list --formula --full-name | grep -x "$formula" > /dev/null; then
               HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --force --ignore-dependencies "$formula"
@@ -159,25 +133,20 @@ jobs:
           done
           brew install dimpase/tap/pari
           eval $(build/bin/sage-print-system-package-command homebrew --yes --ignore-missing install $(build/bin/sage-get-system-packages homebrew $(uv run --no-project build/bin/sage-package list :standard:)))
-          brew install dimpase/tap/cypari2
 
       - name: Build
         run: |
           source ./.homebrew-build-env
-          # Reuse Homebrew's PARI-compatible binding instead of building the PyPI version.
-          uv venv --python 3.13 --allow-existing
-          python_version=$(.venv/bin/python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-          cypari2_site="$(brew --prefix dimpase/tap/cypari2)/lib/python${python_version}/site-packages"
-          test -d "$cypari2_site/cypari2"
-          venv_site=$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
-          printf '%s\n' "$cypari2_site" > "$venv_site/homebrew-cypari2.pth"
-          # Install build dependencies manually as workaround for https://github.com/astral-sh/uv/issues/1516
-          uv sync --frozen --inexact --no-install-project --no-install-package cypari2 -v
-          .venv/bin/python -c 'import cypari2, sys; from pathlib import Path; assert Path(cypari2.__file__).resolve().is_relative_to(Path(sys.argv[1]).resolve()); print(cypari2.__file__)' "$cypari2_site"
-          uv sync --frozen --inexact --no-build-isolation --no-install-package cypari2 -v
+          uv venv --python 3.14 --allow-existing
+          pari_prefix=$(brew --prefix dimpase/tap/pari)
+          sed -i '' "s|-Dpari_prefix=/sage/.venv|-Dpari_prefix=$pari_prefix|" pyproject.toml
+          grep -F -- "-Dpari_prefix=$pari_prefix" pyproject.toml
+          uv sync --frozen --inexact --no-install-project -v
+          uv sync --frozen --inexact --no-build-isolation -v
 
       - name: Test
         run: |
+          source ./.homebrew-build-env
           uv run --frozen --no-sync ./sage -t --all -p4 || true
 
       - name: Upload log
@@ -186,5 +155,5 @@ jobs:
         with:
           name: ${{ matrix.runner }}-log
           path: |
-            build/cp312/meson-logs/
-            build/cp312/meson-info/
+            builddir/meson-logs/
+            builddir/meson-info/
