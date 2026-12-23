@@ -1,9 +1,0 @@
-#!@PYTHON@
-import os
-import sys
-
-sys.path.append(os.getcwd())
-
-from sage.cli import main
-
-sys.exit(main())
