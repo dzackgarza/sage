@@ -398,6 +398,8 @@ by dispatch. The build reads `dev.dzackgarza.mathlib.revision` from the publishe
 `develop` image and runs `docker/provision-lean-packages.sh` at that revision, so both
 images carry the same Mathlib and toolchain. It then runs
 `docker/check-lean-environment.py`, and records the revision under the same label.
+A dispatch with `mathlib_revision` set builds at the commit that a running research image
+build has already resolved, so the Lean repositories move their pins while it compiles.
 The provisioning script is on the `PATH` of the Lean image as `provision-lean-packages`,
 with its variables set, for a job that moves a checkout to the revisions of the image.
 

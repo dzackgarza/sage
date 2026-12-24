@@ -8,7 +8,12 @@ name: Lean environment image
       - completed
     branches:
       - develop
-  workflow_dispatch: null
+  workflow_dispatch:
+    inputs:
+      mathlib_revision:
+        description: Mathlib commit that a running research image build has resolved; the published research image's when empty
+        type: string
+        default: ''
 permissions:
   contents: read
   packages: write
@@ -38,15 +43,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Read the Mathlib revision of the published research image
+      - name: Select the Mathlib revision
         id: mathlib
+        env:
+          REQUESTED: ${{ inputs.mathlib_revision }}
         run: |
           set -euo pipefail
-          revision="$(docker buildx imagetools inspect "$RESEARCH_IMAGE" --format '{{json .Image}}' \
-            | jq -er '[.. | objects | .Labels? // empty | ."dev.dzackgarza.mathlib.revision"? // empty] | unique | select(length == 1) | .[0]')"
+          revision="$REQUESTED"
+          if [ -z "$revision" ]; then
+            revision="$(docker buildx imagetools inspect "$RESEARCH_IMAGE" --format '{{json .Image}}' \
+              | jq -er '[.. | objects | .Labels? // empty | ."dev.dzackgarza.mathlib.revision"? // empty] | unique | select(length == 1) | .[0]')"
+          fi
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "$RESEARCH_IMAGE carries mathlib $revision"
+          echo "This image carries mathlib $revision"
       - name: Build, check and publish the Lean image
         uses: docker/build-push-action@v6
         with:
