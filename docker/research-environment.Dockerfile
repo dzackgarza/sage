@@ -246,8 +246,9 @@ ENV PATH=/sage/.venv/bin:$PATH
 COPY pyproject.toml uv.lock justfile /sage/
 
 ENV CCACHE_DIR=/ccache
+ENV UV_LINK_MODE=copy
 
-RUN --mount=type=cache,target=/ccache \
+RUN --mount=type=cache,target=/ccache --mount=type=cache,target=/root/.cache/uv \
     echo "mathlib head is resolved during Lean provisioning" \
  && just research-environment-venv
 COPY meson.build meson.options conftest.py configure.ac VERSION.txt tox.ini /sage/
@@ -259,7 +260,8 @@ RUN --mount=type=cache,target=/ccache \
 
 COPY docker/install-research-repositories.sh /sage/docker/
 COPY docker/research-repositories.txt /sage/docker/
-RUN --mount=type=cache,target=/ccache just research-environment-repositories
+RUN --mount=type=cache,target=/ccache --mount=type=cache,target=/root/.cache/uv \
+    just research-environment-repositories
 COPY docker/provision-math-packages.sh /sage/docker/
 RUN --mount=type=cache,target=/ccache bash docker/provision-math-packages.sh
 RUN output="$(find /repos/polyhedral_common/src_indefinite /repos/polyhedral_common/src_spectra -maxdepth 1 -type f -name '*.o' -print -quit)" && test -z "$output"

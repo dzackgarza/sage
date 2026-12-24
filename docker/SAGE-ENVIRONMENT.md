@@ -53,6 +53,10 @@ full, and scales each compression ratio to the size of the layer. The four
 largest layers are about 35 GB of the total, and less than 3% of each was
 sampled, so the error can be several GB. The unpacked size was not measured.
 
+The two `uv` steps of the Dockerfile mount the cache of uv instead of writing it
+into their layers, as [the Docker guide of uv](https://docs.astral.sh/uv/guides/integration/docker/#caching)
+describes. The manifest in the table is older than that change.
+
 This command prints the current download size in bytes:
 
 ```sh

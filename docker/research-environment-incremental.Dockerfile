@@ -10,6 +10,7 @@ COPY .upstream.d /sage/.upstream.d
 COPY pyproject.toml uv.lock justfile /sage/
 
 ENV CCACHE_DIR=/ccache
+ENV UV_LINK_MODE=copy
 
 RUN set -eu; \
     version=1.12.7; \
@@ -44,7 +45,7 @@ RUN purged="$(dpkg-query -W -f='${Package} ${Status}\n' 'gap*' 'libgap*' 2>/dev/
 COPY --chmod=0755 docker/gap-launcher.sh /usr/local/bin/gap
 COPY --chmod=0755 docker/gap-launcher.sh /usr/bin/gap
 
-RUN --mount=type=cache,target=/ccache \
+RUN --mount=type=cache,target=/ccache --mount=type=cache,target=/root/.cache/uv \
     echo "mathlib head is resolved during Lean provisioning" \
  && just research-environment-venv
 COPY meson.build meson.options conftest.py configure.ac VERSION.txt tox.ini /sage/
@@ -55,7 +56,8 @@ RUN --mount=type=cache,target=/ccache \
     just research-environment-sage && ccache --show-stats
 COPY docker/install-research-repositories.sh /sage/docker/
 COPY docker/research-repositories.txt /sage/docker/
-RUN --mount=type=cache,target=/ccache just research-environment-repositories
+RUN --mount=type=cache,target=/ccache --mount=type=cache,target=/root/.cache/uv \
+    just research-environment-repositories
 COPY docker/provision-lean-packages.sh /sage/docker/
 ARG MATHLIB_REVISION
 RUN --mount=type=cache,target=/ccache MATHLIB_REVISION="${MATHLIB_REVISION}" \
