@@ -164,6 +164,14 @@ def test_shared_meataxe() -> None:
     assert matrix.determinant() == 1
 
 
+def test_elliptic_curve_databases() -> None:
+    from sage.all import EllipticCurve, elliptic_curves
+
+    assert EllipticCurve([0, 0, 1, -1, 0]).rank() == 1
+    assert EllipticCurve("11a1").torsion_order() == 5
+    assert elliptic_curves.rank(3, n=1)[0].conductor() == 5077
+
+
 def test_knotinfo() -> None:
     from sage.all import KnotInfo
 

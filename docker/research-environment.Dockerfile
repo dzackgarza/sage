@@ -122,7 +122,7 @@ RUN apt-get update \
     macaulay2 \
     4ti2 latte-int lrslib topcom msolve normaliz-bin libnormaliz-dev \
     polymake libpolymake-dev libgiac-dev xcas fricas kissat cliquer \
-    sagemath-database-graphs sagemath-database-polytopes \
+    sagemath-database-elliptic-curves sagemath-database-graphs sagemath-database-polytopes \
     pari-galdata pari-elldata pari-seadata pari-galpol \
     dvipng imagemagick \
     cmake libpcre2-dev cargo rustc ccache rsync binutils-gold \
