@@ -23,6 +23,8 @@ concurrency:
 jobs:
   publish:
     name: Build and publish the Lean image
+    # A failed research image build publishes nothing to follow.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
