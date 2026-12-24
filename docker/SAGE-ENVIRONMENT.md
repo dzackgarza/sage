@@ -39,23 +39,24 @@ consumer that pulls the tag follows `develop`.
 
 ### Size
 
-Sizes of the linux/amd64 manifest
-`sha256:090d928b88521d2d1017c6a1fb2c64965966abf45514727214fd07ab91b8addb`
-(built 2026-12-20, read 2026-12-23):
+Download size of the linux/amd64 manifest, compressed, as the sum of the layer
+sizes that the manifest declares:
 
-| Quantity | Size | Basis |
-| --- | --- | --- |
-| Download, compressed | 15.3 GB (14.2 GiB) | sum of the layer sizes in the manifest |
-| Unpacked | about 48 GB | estimate |
+| Image | Manifest | Built | Download |
+| --- | --- | --- | --- |
+| `develop` | `sha256:0f69601c7896fa0f041691dff37748dabfb56f17b8fd1813ba3e103e821d79fd` | 2026-12-24 | 12.9 GB (12.0 GiB) |
+| `develop-ci` | `sha256:fa0bc49da70d9dfb687390018d17d03602cd641662dbe35e260d840798337d6c` | 2026-12-24 | 9.3 GB (8.6 GiB) |
+| `develop`, previous | `sha256:090d928b88521d2d1017c6a1fb2c64965966abf45514727214fd07ab91b8addb` | 2026-12-20 | 15.3 GB (14.2 GiB) |
 
-The estimate decompresses the first 50 MB of each layer, and smaller layers in
+The `uv` steps of the Dockerfile mount the cache of uv instead of writing it
+into their layers, as [the Docker guide of uv](https://docs.astral.sh/uv/guides/integration/docker/#caching)
+describes. The previous manifest is older than that change.
+
+The unpacked size was not measured. An estimate for the previous manifest is
+about 48 GB: it decompresses the first 50 MB of each layer, and smaller layers in
 full, and scales each compression ratio to the size of the layer. The four
 largest layers are about 35 GB of the total, and less than 3% of each was
-sampled, so the error can be several GB. The unpacked size was not measured.
-
-The two `uv` steps of the Dockerfile mount the cache of uv instead of writing it
-into their layers, as [the Docker guide of uv](https://docs.astral.sh/uv/guides/integration/docker/#caching)
-describes. The manifest in the table is older than that change.
+sampled, so the error can be several GB.
 
 This command prints the current download size in bytes:
 
