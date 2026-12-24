@@ -1,20 +1,16 @@
-# The single entry point for builds, tests, documentation and releases.
+# The full build, test, documentation and release matrix. Its jobs take hours,
+# so it runs on a schedule and by hand, never on a push or a pull request;
+# push-checks.yml holds the checks that run there. A release is a manual run
+# of the `release`, `livedoc` and `docker` targets on the release tag.
 # Keep this filename and the publishing jobs here: PyPI Trusted Publishing
 # identifies release.yml and does not support configuring reusable workflows.
-# Keep event/path selection in select-workflows.cjs; lint runs once for all jobs.
+# Keep event selection in select-workflows.cjs; lint runs once for all jobs.
 name: CI
 
 on:
-  pull_request:
-  merge_group:
-  push:
-    branches: [master, develop]
-    tags: ['*']
-    paths-ignore:
-      - docker/**
-      - .github/workflows/research-*.yml
-      - justfile
   schedule:
+    # The standard matrix, weekly. select-workflows.cjs names this cron line.
+    - cron: '0 17 * * 6'
     # Recover failed Docker Hub builds on Tuesday and Thursday.
     - cron: '0 1 * * 2,4'
   workflow_dispatch:
@@ -70,9 +66,8 @@ permissions:
   actions: read
 
 concurrency:
-  # Separate manual targets and events; a scheduled build must not cancel CI.
-  group: sage-ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target || 'automatic' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+  # Separate manual targets and schedules; a Docker build must not wait for the matrix.
+  group: sage-ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target || github.event.schedule }}
 
 jobs:
   lint:

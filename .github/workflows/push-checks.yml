@@ -1,0 +1,31 @@
+# Every check that runs on a push or a pull request. Each finishes within ten
+# minutes; the build, test and documentation matrix is release.yml, on a schedule.
+name: Push checks
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [master, develop]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: push-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    uses: ./.github/workflows/lint.yml
+
+  types:
+    uses: ./.github/workflows/types.yml
+
+  workflow-selection:
+    name: Test the selection of the scheduled matrix
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test build/test/ci/select-workflows.test.cjs

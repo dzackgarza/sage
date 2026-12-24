@@ -20,7 +20,7 @@ jobs:
       - name: Check out the complete Sage build context
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || 'develop' }}
+          ref: ${{ github.ref == 'refs/heads/develop' && github.sha || 'develop' }}
           path: sage-source
           fetch-depth: 0
           filter: blob:none
@@ -555,29 +555,8 @@ jobs:
 
 '
 'on':
-  push:
-    branches:
-      - develop
-    paths:
-      - pyproject.toml
-      - uv.lock
-      - justfile
-      - meson.build
-      - src/**
-      - tools/**
-      - build/**
-      - .upstream.d/**
-      - docker/research-environment.Dockerfile
-      - docker/research-environment-incremental.Dockerfile
-      - docker/research-environment-check.py
-      - docker/check-lean-environment.py
-      - docker/install-research-repositories.sh
-      - docker/provision-lean-packages.sh
-      - docker/provision-math-packages.sh
-      - docker/test_math_environment.py
-      - docker/provision-research-tools.sh
-      - docker/research-repositories.txt
-      - .github/workflows/research-environment-image.yml
+  schedule:
+    - cron: 0 17 * * 5
   workflow_dispatch:
     inputs:
       image:

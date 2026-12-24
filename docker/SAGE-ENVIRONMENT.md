@@ -14,6 +14,16 @@ The fork's default branch is `develop`; there is no `main`.  The image is
 published from `develop`, and `org.opencontainers.image.revision` in its config
 names the commit it was built from.
 
+A build takes about 1 hour 45 minutes, so no push starts one (sage#58). The
+workflow runs every Friday at 17:00 UTC. To publish a change sooner, dispatch it:
+
+```sh
+gh workflow run research-environment-image.yml --repo dzackgarza/sage --ref develop
+```
+
+Each full build moves Mathlib to the head of its `master` branch, so a consumer
+that pins the Mathlib revision of the image changes its pin after a build.
+
 ## What the image is pinned to
 
 `info` prints the index, the manifest, the config and the revision of the cache:

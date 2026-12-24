@@ -19,7 +19,7 @@ permissions:
 # event (triggered doc-build)     URL (of the doc deployed to NETLIFY_SITE)
 # ---------------------------     ---------------------------------
 # on pull request                 https://doc-pr-12345--NETLIFY_SITE
-# on push branch develop          https://doc-develop--NETLIFY_SITE
+# on the schedule of develop       https://doc-develop--NETLIFY_SITE
 #
 # where NETLIFY_SITE is presently sagemath.netlify.app for repo sagemath/sage.
 #
@@ -55,7 +55,7 @@ jobs:
             const repositoryId = context.payload.repository.id;
             const head = run.head_repository;
 
-            if (run.event === 'push') {
+            if (run.event === 'schedule') {
               if (head?.id === repositoryId && run.head_branch === 'develop') {
                 core.setOutput('alias', 'doc-develop');
               }

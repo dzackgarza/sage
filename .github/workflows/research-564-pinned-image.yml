@@ -1,11 +1,7 @@
 name: Research issue 564 pinned Sage image and public consumer acceptance
 
 on:
-  push:
-    branches: [fix-spinor-generator-accumulation-clean]
-    paths:
-      - '.github/workflows/research-564-pinned-image.yml'
-      - 'src/sage/quadratic_forms/genera/genus.py'
+  workflow_dispatch:
 
 permissions:
   contents: read
