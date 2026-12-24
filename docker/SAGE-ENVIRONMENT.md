@@ -27,6 +27,32 @@ linux/amd64 manifest, and the config that carries the source revision.  A
 consumer that records the manifest digest is unaffected by later rebuilds; a
 consumer that pulls the tag follows `develop`.
 
+### Size
+
+Sizes of the linux/amd64 manifest
+`sha256:090d928b88521d2d1017c6a1fb2c64965966abf45514727214fd07ab91b8addb`
+(built 2026-12-20, read 2026-12-23):
+
+| Quantity | Size | Basis |
+| --- | --- | --- |
+| Download, compressed | 15.3 GB (14.2 GiB) | sum of the layer sizes in the manifest |
+| Unpacked | about 48 GB | estimate |
+
+The estimate decompresses the first 50 MB of each layer, and smaller layers in
+full, and scales each compression ratio to the size of the layer. The four
+largest layers are about 35 GB of the total, and less than 3% of each was
+sampled, so the error can be several GB. The unpacked size was not measured.
+
+This command prints the current download size in bytes:
+
+```sh
+repo=https://ghcr.io/v2/dzackgarza/sage/manifests
+token=$(curl -s 'https://ghcr.io/token?scope=repository:dzackgarza/sage:pull' | jq -r .token)
+get() { curl -s -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.$2.v1+json" "$repo/$1"; }
+digest=$(get develop index | jq -r '.manifests[] | select(.platform.architecture == "amd64").digest')
+get "$digest" manifest | jq '[.layers[].size] | add'
+```
+
 ## Invocations
 
 ### A workstation or CI runner with Docker
@@ -83,6 +109,17 @@ bound at its original path so absolute project paths remain available.
 Provision that cache with `fetch` after establishing enough disk space for the
 unpacked image and its largest compressed layer. The OpenMath setup recipe
 installs these links from the owned Sage checkout.
+
+`lake check --from-export` and `lake comparator` with both `--challenge-from-export`
+and `--solution-from-export` are the exception. Lake sandboxes every kernel checker
+with its own `bwrap`, and Ubuntu's `bwrap-userns-restrict` profile forbids a `bwrap`
+inside another one. These two forms load no workspace, so the `lake` launcher runs
+the image's `/opt/elan/bin/lake` on the host with `ELAN_HOME` at the image's
+`/opt/elan`, and Lake's sandbox is the only `bwrap` level. Its `COMPARATOR_BWRAP`
+runs the host `bwrap` with Lake's arguments in order and adds `--tmpfs /run --dir
+/run/user` right after Lake's `--ro-bind / /`: Lake mounts a tmpfs on `/run/user`,
+which a host may not have, and later covers all of `/run`, so the sandbox is the
+same. Every other `lake` command runs inside the image.
 
 `check` runs the environment check of the image, which its build runs too:
 
@@ -263,8 +300,10 @@ is cloned twice. In each checkout it writes `lake-manifest.json` and
 
 `docker/provision-lean-packages.sh REPOSITORIES_ROOT [--dry-run]` requires
 `MATHLIB_PROJECT`, `MATHLIB_RECORD`, `MATHLIB_REPOSITORY`, `PYTHON`, and `ELAN_HOME`.
-The image build supplies every one of them. The script resolves the current head
-itself and prepends `/opt/elan/bin` to `PATH`. When the head moved, it removes the whole `.lake` of the
+The image build supplies every one of them and the selected `MATHLIB_REVISION`.
+When that variable is absent, direct provisioning resolves the current master
+head once; a supplied revision must be a nonempty 40-character lowercase Git SHA.
+The script prepends `/opt/elan/bin` to `PATH`. When the head moved, it removes the whole `.lake` of the
 project, because a Lean release refuses the oleans of another release, and builds
 the new closure one time. It builds each git package of the manifest by name, also
 a package that `Mathlib` does not import (`Cli`), so that each package has a build
@@ -275,8 +314,11 @@ exactly one Lean project — `mathlib4` at the head of `leanprover-community/mat
 master — on the toolchain that revision pins, with its whole dependency closure
 built inside it and Mathlib's oleans taken from the official cache.
 
-The selector and provisioning resolve the current head directly. A moved head selects
-a full build so the old closure cannot remain underneath the new one. When the head
+The image workflow resolves master once, passes that SHA to the build-kind selector
+and the Dockerfile provisioning step, and records the same SHA in the image label.
+The provisioning layer consumes the build argument, so a different selected SHA
+invalidates its cache. A moved head selects a full build so the old closure cannot
+remain underneath the new one. When the head
 has not moved, provisioning reuses the built project. Provisioning installs the
 toolchain that revision pins as elan's default, and records the revision and the
 toolchain in `/opt/lean-image.json`:
@@ -320,16 +362,16 @@ check loudly, naming the checkout and the revision it carries. Repairing such a
 checkout is the owning repository's own work (lean-categories#118,
 lean-cas-dsl#90), not the image's.
 
-Readback, from the shared project and from a checkout that follows it:
+Readback from the shared project and every checkout that follows it. The check
+verifies the pins and shared package paths, builds an actual `import Mathlib`
+module using each checkout's own Lake configuration, and elaborates the module.
+The hosted full-image consumer also compares the published OCI Mathlib label
+with the record, shared Git HEAD and consumer manifests:
 
 ```sh
 python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   --env ELAN_HOME=/opt/elan \
-  -- /bin/sh -c 'cd /opt/mathlib && lake env lean --version && lake build Mathlib'
-
-python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
-  --env ELAN_HOME=/opt/elan \
-  -- /bin/sh -c 'cd /repos/lean-categories && printf "import Mathlib\n#check (Nat.add_comm : ∀ a b : Nat, a + b = b + a)\n" > /tmp/mathlib-import.lean && lake env lean /tmp/mathlib-import.lean'
+  -- /sage/.venv/bin/python /sage/docker/check-lean-environment.py
 ```
 
 An unpacked image reaches the same state by running the same script; `--dry-run`
