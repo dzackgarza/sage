@@ -12,6 +12,13 @@ apt-get install -y --no-install-recommends \
     libeigen3-dev \
     libboost-serialization-dev \
     autotools-dev \
+    autoconf \
+    automake \
+    bison \
+    flex \
+    libtool \
+    mpsolve \
+    libmps-dev \
     zstd
 
 export SAGE_ROOT=/sage
@@ -121,6 +128,36 @@ for package in kbmag caratinterface; do
     )
 done
 
+fetch_commit() {
+    local repository=$1
+    local revision=$2
+    local target=$3
+    mkdir -p "$target"
+    curl -fsSL "https://github.com/$repository/archive/$revision.tar.gz" | tar -xz -C "$target" --strip-components=1
+}
+
+fetch_commit MathieuDutSik/GAPpackages c642e8e8d5063ebade9b28edad9fbdee774b60ec /tmp/gap-packages
+cp -a /tmp/gap-packages/gapcommon /sage/.venv/lib/gap/pkg/
+rm -rf /tmp/gap-packages
+
+fetch_commit taschini/crlibm eb3063791aa75bc9705b49283bf14250465220a7 /tmp/crlibm
+(
+    cd /tmp/crlibm
+    [ -x configure ] || ./prepare
+    ./configure --prefix=/usr/local CFLAGS='-O2 -fPIC -std=gnu17'
+    make -j2
+    make install
+)
+fetch_commit goualard-f/GAOL 0005fcf2aadc6a8131caf60aeec315712b8bbb1c /tmp/gaol
+(
+    cd /tmp/gaol
+    [ -x configure ] || autoreconf -fi
+    ./configure --prefix=/usr/local --with-mathlib=crlibm --with-mathlib-include=/usr/local/include --with-mathlib-lib=/usr/local/lib
+    make -j2
+    make install
+)
+rm -rf /tmp/crlibm /tmp/gaol
+
 mkdir -p /opt
 curl -fsSL https://packages.gurobi.com/13.0/gurobi13.0.3_linux64.tar.gz | tar -xz -C /opt
 ln -sf /opt/gurobi1303/linux64/bin/gurobi_cl /usr/local/bin/gurobi_cl
@@ -134,4 +171,6 @@ dpkg-query -W \
     r-cran-tidyverse \
     octave \
     coinor-cbc \
-    coinor-clp
+    coinor-clp \
+    mpsolve \
+    libmps-dev
