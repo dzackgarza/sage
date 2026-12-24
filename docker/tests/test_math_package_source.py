@@ -2,6 +2,13 @@
 
 from pathlib import Path
 
+import pytest
+
+needs_debian = pytest.mark.skipif(
+    not Path("/etc/debian_version").exists(),
+    reason="compiles against the Debian files of the image: /usr/share/misc/config.guess and termio.h",
+)
+
 
 def test_native_package_resolution():
     script = (Path(__file__).resolve().parents[1] / "provision-math-packages.sh").read_text()
@@ -107,6 +114,7 @@ def test_mcqd_preparation_applies_native_cmake_patch_once(tmp_path):
     assert (source / "libmcqd.so").stat().st_size > 0
 
 
+@needs_debian
 def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
     """Run the native install script with the same unbootstrapped layout as the image."""
     import hashlib
@@ -144,6 +152,7 @@ def test_lrcalc_installs_in_unbootstrapped_image_context(tmp_path):
     assert "(3,2,1)" in output and "(4,2)" in output
 
 
+@needs_debian
 def test_gap3_native_provisioning_uses_checksummed_archive_and_metadata(tmp_path):
     import os
     import shlex
