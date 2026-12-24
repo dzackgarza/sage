@@ -107,7 +107,10 @@ jobs:
 '
           build-args: |
             MATHLIB_REVISION=${{ steps.mathlib.outputs.revision }}
-          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache
+          # The documents image has already built this image's first stage.
+          cache-from: |
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache-documents
           cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache,mode=max
       - name: Build and publish the CI image for this repository's consumer jobs
         if: steps.image-tag.outputs.exists != 'true'

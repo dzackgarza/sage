@@ -19,6 +19,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git \
  && rm -rf /var/lib/apt/lists/*
 
+# Every later download repeats after a temporary failure of its server: one HTTP 503
+# otherwise ends a build that takes more than an hour.
+RUN printf 'retry = 8\nconnect-timeout = 30\n' > /root/.curlrc
+
 ENV UV_INSTALL_DIR=/usr/local/bin \
     UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     UV_PYTHON_BIN_DIR=/usr/local/bin \
