@@ -37,6 +37,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,11 +54,11 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sage-i
 STAMP = "image.json"
 PROGRESS = "image.partial.json"
 IMAGE_COMMANDS = ("sage", "lean", "lake", "elan")
-HOST_JUDGEMENTS = {
-    "check": ("--from-export",),
-    "comparator": ("--challenge-from-export", "--solution-from-export"),
-}
-SANDBOX = "bwrap"
+OPENMATH_PROJECTS = Path("/workspace/nucleus/work/projects")
+OPENMATH_CACHE = OPENMATH_PROJECTS / "p-9fcb4ed7f4b64e008de2ee29a7197bf4" / "openmath-env"
+OPENMATH_WRITER_UID = 1879048200
+OPENMATH_COMMANDS = IMAGE_COMMANDS + ("pandoc", "quarto", "pdflatex", "xelatex", "lualatex", "latex", "pdf2svg", "latexmk", "kpsewhich", "bibtex", "biber", "dvisvgm")
+RELEASE_FIELDS = ("image", "manifest", "config", "revision")
 
 ACCEPT_INDEX = "application/vnd.oci.image.index.v1+json"
 ACCEPT_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -130,6 +131,118 @@ def read_stamp(cache: Path) -> dict | None:
         return json.loads(stamp_path(cache).read_text())
     except FileNotFoundError:
         return None
+
+
+def openmath() -> bool:
+    return Path.home().parent == OPENMATH_PROJECTS or OPENMATH_PROJECTS.is_dir()
+
+
+def writer_owned(path: Path) -> None:
+    try:
+        status = path.lstat()
+    except OSError as error:
+        raise SystemExit(f"approved release path unavailable: {path}: {error}") from error
+    if path.is_symlink() or status.st_uid != OPENMATH_WRITER_UID or status.st_mode & 0o022:
+        raise SystemExit(f"approved release path is not exclusively writer-owned: {path}")
+
+
+def approved_release() -> dict:
+    path = OPENMATH_CACHE / "release.json"
+    writer_owned(OPENMATH_CACHE)
+    writer_owned(path)
+    try:
+        release = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"approved release unavailable: {path}: {error}") from error
+    if (not isinstance(release, dict) or release.get("image") != IMAGE
+        or any(not re.fullmatch(r"sha256:[0-9a-f]{64}", str(release.get(key, ""))) for key in ("manifest", "config"))
+        or not re.fullmatch(r"[0-9a-f]{40}", str(release.get("revision", "")))):
+        raise SystemExit(f"invalid approved release: {path}")
+    return release
+
+
+def shared_stamp(release: dict) -> dict:
+    root = OPENMATH_CACHE / "rootfs"
+    writer_owned(stamp_path(OPENMATH_CACHE))
+    writer_owned(root)
+    try:
+        record = read_stamp(OPENMATH_CACHE)
+        populated = root.is_dir() and any(root.iterdir())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"approved release tree unavailable: {root}: {error}") from error
+    if not populated or not isinstance(record, dict) or any(record.get(key) != release[key] for key in RELEASE_FIELDS):
+        raise SystemExit(f"installed image does not match the approved release at {OPENMATH_CACHE / 'release.json'}")
+    return record
+
+
+def shared_packages(rootfs: Path, checkout: Path, update: bool = False) -> list[str]:
+    """Install Lake's native path overrides, without modifying the locked manifest."""
+    workspace = next((path for path in (checkout, *checkout.parents)
+                      if any((path / name).is_file() for name in
+                             ("lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"))), None)
+    if workspace is None:
+        return []
+    try:
+        manifest = json.loads((workspace / "lake-manifest.json").read_text())
+        toolchain = (workspace / "lean-toolchain").read_text().strip()
+        record = json.loads((rootfs / "opt/lean-image.json").read_text())
+        project = rootfs / "opt/mathlib"
+        closure = json.loads((project / "lake-manifest.json").read_text())
+        image_toolchain = (project / "lean-toolchain").read_text().strip()
+        if record["project"] != "/opt/mathlib" or record["revision"] != record["master_head_at_resolution"]:
+            raise ValueError("inconsistent Mathlib image record")
+        if toolchain != record["toolchain"] or image_toolchain != toolchain:
+            raise ValueError(f"incompatible toolchain {toolchain!r}; approved image has {record['toolchain']!r}")
+        if manifest.get("lakeDir", ".lake") != ".lake":
+            raise ValueError("unsupported Lake directory for shared overrides")
+        approved = {"mathlib": {"type": "git", "url": record["repository"], "rev": record["revision"]}}
+        for item in closure["packages"]:
+            name = item["name"]
+            if name in approved or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in (".", ".."):
+                raise ValueError(f"ambiguous shared package {name!r}")
+            approved[name] = item
+        expected = {}
+        for item in manifest["packages"]:
+            name = item["name"]
+            if name not in approved:
+                continue
+            pin = approved[name]
+            if name in expected or item.get("type") != "git" or pin.get("type") != "git" or any(item.get(key) != pin.get(key) for key in ("url", "rev", "subDir")):
+                raise ValueError(f"incompatible shared package pin {name!r} in {workspace}")
+            if not re.fullmatch(r"[0-9a-f]{40}", str(pin.get("rev", ""))):
+                raise ValueError(f"invalid shared revision for {name!r}")
+            directory = "/opt/mathlib" if name == "mathlib" else f"/opt/mathlib/.lake/packages/{name}"
+            if not (rootfs / directory.lstrip("/")).is_dir():
+                raise ValueError(f"shared package is absent: {directory}")
+            expected[name] = {key: value for key, value in item.items()
+                              if key not in ("url", "rev", "inputRev", "subDir")}
+            expected[name].update(type="path", dir=directory, copy=False)
+        if update and expected:
+            raise ValueError("shared package update belongs to the approved image writer")
+        lake = workspace / ".lake"
+        overrides = lake / "package-overrides.json"
+        if lake.is_symlink() or overrides.is_symlink():
+            raise ValueError(f"shared override destination must be private: {overrides}")
+        existing = json.loads(overrides.read_text()) if overrides.exists() else {"schemaVersion": "1.3.0", "packages": []}
+        names = set()
+        for entry in existing["packages"]:
+            name = entry["name"]
+            if name in names:
+                raise ValueError(f"conflicting duplicate override for {name!r}")
+            names.add(name)
+            if name in expected and entry != expected[name]:
+                raise ValueError(f"conflicting override for shared package {name!r}")
+        additions = [entry for name, entry in expected.items() if name not in names]
+        if additions:
+            lake.mkdir(exist_ok=True)
+            existing["packages"].extend(additions)
+            with tempfile.NamedTemporaryFile(mode="w", dir=lake, delete=False) as output:
+                json.dump(existing, output, indent=2)
+                output.write("\n")
+            os.replace(output.name, overrides)
+        return list(expected)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise SystemExit(f"shared Lean manifest/readiness failed in {workspace}: {error}") from error
 
 
 def progress_path(cache: Path) -> Path:
@@ -367,19 +480,29 @@ def command(
     environment: list[str],
     directory: str | None,
     image_environment: list[str] = (),
+    shared: bool = False,
 ) -> int:
     runtime()
-    home = rootfs.parent / "home"
-    home.mkdir(exist_ok=True)
-    mounts = ["--bind", str(rootfs), "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(home), "/root"]
+    home = Path.home() / ".local/state/sage-image/home" if shared else rootfs.parent / "home"
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    mounts = ["--ro-bind" if shared else "--bind", str(rootfs), "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(home), "/root"]
     if Path("/sys").is_dir():
         mounts += ["--bind", "/sys", "/sys"]
     mounts += ["--bind", os.path.abspath(os.getcwd()), "/work"]
     workdir = directory or "/work"
+    bound_destinations = []
+    if shared:
+        mounts += ["--tmpfs", "/workspace"]
     for mount in binds:
         source, _, destination = mount.partition(":")
         source = os.path.abspath(source)
-        mounts += ["--bind", source, destination or source]
+        dest = destination or source
+        bound_destinations.append(Path(dest))
+        mounts += ["--bind", source, dest]
+    if shared and rootfs.parent.is_relative_to(Path.home()) and any(
+        rootfs.parent.is_relative_to(dest) for dest in bound_destinations
+    ):
+        mounts += ["--ro-bind", str(rootfs.parent), str(rootfs.parent)]
     variables: dict[str, str] = {}
     for entry in image_environment:
         key, _, value = entry.partition("=")
@@ -399,44 +522,16 @@ def command(
     return subprocess.run(argv, check=False).returncode
 
 
-def judged_from_exports(arguments: list[str]) -> bool:
-    """Whether Lake judges only exports here, so it loads no workspace from the image."""
-    flags = HOST_JUDGEMENTS.get(arguments[0]) if arguments else None
-    return flags is not None and all(flag in arguments for flag in flags)
-
-
-def judge_on_host(rootfs: Path, arguments: list[str]) -> int:
-    """Run the image's Lake on the host, so that its own sandbox is the only bwrap level."""
-    runtime()
-    elan = rootfs / "opt" / "elan"
-    with tempfile.TemporaryDirectory() as directory:
-        bwrap = Path(directory) / SANDBOX
-        bwrap.symlink_to(Path(__file__).resolve())
-        environment = {**os.environ, "ELAN_HOME": str(elan), "COMPARATOR_BWRAP": str(bwrap)}
-        return subprocess.run([str(elan / "bin" / "lake"), *arguments], env=environment, check=False).returncode
-
-
-def lake_sandbox(arguments: list[str]) -> None:
-    """Start Lake's sandbox, first making the /run/user mount point that it covers with a tmpfs."""
-    for index in range(len(arguments) - 2):
-        if arguments[index:index + 3] == ["--ro-bind", "/", "/"]:
-            mount_point = ["--tmpfs", "/run", "--dir", "/run/user"]
-            os.execv(shutil.which("bwrap"), ["bwrap", *arguments[:index + 3], *mount_point, *arguments[index + 3:]])
-    raise SystemExit(f"Lake's sandbox does not bind / read-only: {arguments}")
-
-
 def main(argv: list[str]) -> int:
     invoked = Path(sys.argv[0]).name
-    if invoked == SANDBOX:
-        lake_sandbox(argv)
-    if invoked in IMAGE_COMMANDS:
-        if not stamp_path(CACHE).is_file():
+    shared = openmath()
+    image_commands = OPENMATH_COMMANDS if shared else IMAGE_COMMANDS
+    if invoked in image_commands:
+        if not shared and not stamp_path(CACHE).is_file():
             raise SystemExit(
                 f"no research image in {CACHE}; provision it with "
                 f"{Path(__file__).resolve()} fetch before running {invoked}"
             )
-        if invoked == "lake" and judged_from_exports(argv):
-            return judge_on_host(CACHE / "rootfs", argv)
         home = str(Path.home())
         argv = ["run", "--bind", f"{home}:{home}", "--", invoked, *argv]
     parser = argparse.ArgumentParser(prog="sage-image.py", description=__doc__.splitlines()[0])
@@ -449,6 +544,8 @@ def main(argv: list[str]) -> int:
     commands.add_parser("fetch", help="fetch and unpack the image")
     commands.add_parser("info", help="print the digests the cache was unpacked from")
     commands.add_parser("check", help="run the image's research environment check")
+    commands.add_parser("readiness", help="check the approved shared image before assigned OpenMath work")
+    commands.add_parser("shared-packages", help="verify workspace pins and print names of shared Lake packages")
     commands.add_parser("install-launchers", help="link sage, lean, lake and elan into ~/.local/bin")
     run = commands.add_parser("run", help="run a command inside the image")
     run.add_argument("--bind", action="append", default=[], metavar="SRC[:DEST]", help="mount SRC at DEST (default: its own path)")
@@ -460,16 +557,44 @@ def main(argv: list[str]) -> int:
     if options.command == "run" and not rest:
         parser.error("run needs a command after --")
 
+    if shared:
+        if options.command == "fetch" and os.getuid() != OPENMATH_WRITER_UID:
+            raise SystemExit("only the approved OpenMath image writer may fetch")
+        if options.rootfs or options.cache != CACHE or options.image != IMAGE or options.reference != REFERENCE:
+            parser.error("OpenMath uses only the approved shared image; alternate roots, caches and references are not permitted")
+        release = approved_release()
+        if options.digest and options.digest != release["manifest"]:
+            raise SystemExit(f"requested digest {options.digest} does not match approved release {release['manifest']}")
+        options.cache = OPENMATH_CACHE
+        rootfs = OPENMATH_CACHE / "rootfs"
+        if options.command == "fetch" and not stamp_path(OPENMATH_CACHE).exists():
+            if rootfs.exists() and any(rootfs.iterdir()) and not resume_point(OPENMATH_CACHE, release["manifest"], rootfs):
+                raise SystemExit(f"refusing to replace an unverified existing tree at {rootfs}")
+            with (OPENMATH_CACHE / "image.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise SystemExit(f"another fetch is updating {OPENMATH_CACHE}") from None
+                if not stamp_path(OPENMATH_CACHE).exists():
+                    previous_umask = os.umask(0o022)
+                    try:
+                        unpack(OPENMATH_CACHE, IMAGE, REFERENCE, release["manifest"])
+                    finally:
+                        os.umask(previous_umask)
+        record = shared_stamp(release)
+    elif options.command in ("readiness", "shared-packages"):
+        parser.error(f"{options.command} requires the OpenMath shared environment")
+
     if options.command == "install-launchers":
         if (
-            rest or options.rootfs or options.cache != CACHE
+            rest or options.rootfs or (not shared and options.cache != CACHE)
             or options.image != IMAGE or options.reference != REFERENCE or options.digest
         ):
             parser.error("install-launchers uses the default image cache and takes no arguments")
         source = Path(__file__).resolve()
         directory = Path.home() / ".local" / "bin"
         directory.mkdir(parents=True, exist_ok=True)
-        for name in IMAGE_COMMANDS:
+        for name in image_commands:
             target = directory / name
             if target.exists() or target.is_symlink():
                 if target.is_symlink() and target.resolve() == source:
@@ -479,12 +604,15 @@ def main(argv: list[str]) -> int:
         print(f"Research image commands installed in {directory}")
         return 0
 
-    record: dict = {}
-    if options.rootfs:
+    if shared:
+        pass
+    elif options.rootfs:
+        record = {}
         if options.command in ("fetch", "info"):
             parser.error(f"{options.command} maintains the cache; do not combine it with --rootfs")
         rootfs = options.rootfs
     else:
+        record = {}
         rootfs = options.cache / "rootfs"
         if options.command == "info":
             record = read_stamp(options.cache) or {}
@@ -507,6 +635,8 @@ def main(argv: list[str]) -> int:
                 )
 
     if options.command in ("fetch", "info"):
+        if shared:
+            record = {**record, "shared_release": str(OPENMATH_CACHE / "release.json"), "rootfs": str(rootfs)}
         print(json.dumps(record, indent=2))
         return 0
     if not rootfs.is_dir():
@@ -521,7 +651,19 @@ def main(argv: list[str]) -> int:
             environment,
             "/sage",
             image_environment,
+            shared=shared,
         )
+    if options.command == "shared-packages":
+        print(json.dumps(shared_packages(rootfs, Path.cwd())))
+        return 0
+    if options.command == "readiness":
+        shared_packages(rootfs, Path.cwd())
+        return command(rootfs, ["sh", "-ec", "sage --version; lean --version; lake --version; pandoc --version; quarto --version; pdflatex --version; test -x \"$(command -v pdf2svg)\"; bwrap --unshare-user-try --ro-bind / / -- true"],
+                       [], [], None, image_environment, shared=True)
+    if shared and Path(rest[0]).name in ("lean", "lake", "elan"):
+        if Path(rest[0]).name == "elan" and any(word in rest[1:] for word in ("install", "update", "default", "override", "toolchain")):
+            raise SystemExit("shared toolchain changes belong to the approved image writer")
+        shared_packages(rootfs, Path.cwd(), update=Path(rest[0]).name == "lake" and any(word in rest[1:] for word in ("update", "--update", "-U")))
     return command(
         rootfs,
         rest,
@@ -529,6 +671,7 @@ def main(argv: list[str]) -> int:
         environment,
         options.chdir,
         image_environment,
+        shared=shared,
     )
 
 
