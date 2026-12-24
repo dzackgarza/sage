@@ -7,8 +7,10 @@ toolchain the project sites build with: quarto, a full TeX Live, pdf2svg,
 poppler-utils and node.  JupyterLab runs in it with the `sagemath`,
 `julia` (IJulia, on the image's Oscar depot) and `python3` kernels, whose
 specs are under `/sage/.venv/share/jupyter/kernels`; the build check executes
-a cell in the Sage and Julia kernels.  It is one image, built by `.github/workflows/research-environment-image.yml` from
+a cell in the Sage and Julia kernels.  It is built by `.github/workflows/research-environment-image.yml` from
 `docker/research-environment.Dockerfile`, published for linux/amd64 only.
+A job that runs no Sage uses [the documents image](#the-documents-image) or the Lean
+image instead.
 
 The fork's default branch is `develop`; there is no `main`.  The image is
 published from `develop`, and `org.opencontainers.image.revision` in its config
@@ -217,10 +219,9 @@ A bridge checkout changed inside the persistent volume brings its own
 `Project.toml`/`Manifest.toml`; its `just julia-deps` instantiates that revision
 into the writable depot.
 
-## One image, every component
+## The Sage image carries every component
 
-There is one tag, `ghcr.io/dzackgarza/sage:develop`, and it carries every component
-the environment is: Sage and its checkout, GAP with its packages, Julia with its
+`ghcr.io/dzackgarza/sage:develop` carries every component the Sage environment is: Sage and its checkout, GAP with its packages, Julia with its
 resolved depot, the one shared Lean project and the research checkouts, and the
 document toolchain the two site builds outside this repository install for
 themselves at every run — quarto, `texlive-full`, pdf2svg, poppler-utils and node
@@ -275,20 +276,60 @@ stop publishing — while a plugin the group carries and pytest does not registe
 is a build failure, because that is `just test` exiting 4 on an unrecognized
 argument before collection (`#37`).
 
-A published tag with
-fewer components is not a smaller environment, it is a different one, and consumers
-written against this environment cannot be relied on to say which they need — the
-reason `#9` was first answered with a reduced tag and then corrected: importing
-`sage_categories` constructs functor object images through Catlab, which imports
-`juliacall`, so even a Sage-and-GAP consumer loads Julia.
+A tag with fewer components is a different environment, not a smaller copy of this
+one. A job that runs Sage therefore takes the whole image: `#9` was first answered
+with a reduced Sage tag and then corrected, because importing `sage_categories`
+constructs functor object images through Catlab, which imports `juliacall`, so even
+a Sage-and-GAP consumer loads Julia. A job that runs no Sage takes the image of what
+it does run:
 
-A consumer job's pull is therefore the whole image, and `#9` is about making that
+| A job that runs | Image |
+| --- | --- |
+| TeX, pandoc and pandoc-config only | `develop-documents` ([The documents image](#the-documents-image)) |
+| Lean and Mathlib only | `develop-lean` ("The Lean image for CI" below) |
+| Sage or another computer algebra system | `develop` |
+
+The pull of a Sage job is the whole image, and `#9` is about making that
 pull cheap without removing anything: layer compression (zstd, which decompresses
 several times faster than gzip), stage-local source copies, and the runner's pull
 concurrency. Each Dockerfile copies only each stage's inputs before that stage, so a
 provisioning change does not invalidate earlier work. The complete Sage checkout is
 copied after the heavyweight stages. The other measurements belong in `results/`,
 not here.
+
+## The documents image
+
+`ghcr.io/dzackgarza/sage:develop-documents` is for a job that typesets or converts
+documents and runs no mathematics. It carries TeX Live with LuaLaTeX, pdfLaTeX,
+latexmk, biber, make4ht and ConTeXt; pandoc, pandoc-crossref and latexrun; pdf2svg,
+poppler-utils, rsvg-convert and graphviz; `uv`, Python 3.14, `just`, `trash` and GNU
+parallel; and a checkout of `pandoc-config` at `/repos/pandoc-config`, at the head of
+its main branch when the image was built. `PANDOC_DIR` names that checkout.
+
+```yaml
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    container: ghcr.io/dzackgarza/sage:develop-documents
+```
+
+A job container has its own `HOME`. A job whose commands look for `~/.pandoc` links it
+first, `ln -s "$PANDOC_DIR" ~/.pandoc`, and a job that needs a newer pandoc-config than
+the image has runs `git -C "$PANDOC_DIR" pull`.
+
+The document tools have one definition: the first stage of
+`docker/research-environment.Dockerfile`, `document-tools`. The documents image is that
+stage with pandoc-config, and the Sage image is built on the same stage, so a tool or a
+version changes for both in one place. The Sage image adds quarto, node, inkscape and
+the rest of `texlive-full` to it. The stage names the TeX Live collections that hold the
+packages which pandoc-config, the site repositories and the papers load; a job that
+needs another package gets its collection added there, not installed at each run.
+
+`.github/workflows/documents-image.yml` builds it on a push that changes the Dockerfile,
+every Monday at 17:00 UTC, and by dispatch. The build runs
+`docker/documents-environment-check.py`, which renders a TikZ diagram to SVG through
+pandoc-config's filter, a paper with a theorem, a cross-reference and a citation, and a
+LuaLaTeX file with the fonts of the sites. An image that fails it is not published.
 
 ## Provisioning an image that is already unpacked
 

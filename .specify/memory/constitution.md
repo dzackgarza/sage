@@ -6,7 +6,7 @@ Every authorized work unit follows the [shared native Spec Kit workflow](https:/
 
 ## Scope
 
-This repository is a fork of upstream Sage. README.md and CONTRIBUTING.md are upstream Sage's and govern changes to the Sage library itself; upstream Sage development is tracked at sagemath/sage, not here ([#5](https://github.com/dzackgarza/sage/issues/5)). This constitution governs the fork's own delta: the research environment image and its provisioning (`docker/`), the `research-environment-*` recipes of the `justfile`, the `research-environment` dependency groups and their lock, the research workflows under `.github/workflows/` (`research-environment-image.yml`, `research-image-consumer.yml`, `research-564-pinned-image.yml`), and `specs/`. A fork change inside the library tree (for example the Bliss linkage repair in `src/sage/graphs/meson.build`) is part of that delta and is held to these principles and to upstream's conventions together.
+This repository is a fork of upstream Sage. README.md and CONTRIBUTING.md are upstream Sage's and govern changes to the Sage library itself; upstream Sage development is tracked at sagemath/sage, not here ([#5](https://github.com/dzackgarza/sage/issues/5)). This constitution governs the fork's own delta: the research environment image and its provisioning (`docker/`), the `research-environment-*` recipes of the `justfile`, the `research-environment` dependency groups and their lock, the research workflows under `.github/workflows/` (`research-environment-image.yml`, `research-image-consumer.yml`, `research-564-pinned-image.yml`, `documents-image.yml`, `lean-environment-image.yml`), and `specs/`. A fork change inside the library tree (for example the Bliss linkage repair in `src/sage/graphs/meson.build`) is part of that delta and is held to these principles and to upstream's conventions together.
 
 ## Sources
 
@@ -28,13 +28,15 @@ This repository is a fork of upstream Sage. README.md and CONTRIBUTING.md are up
 
 ## Core Principles
 
-### S1. The image is the environment
+### S1. A job runs the image of what it needs, and the Sage image is complete
 
-`ghcr.io/dzackgarza/sage:develop` is the environment this fork's consumers run Sage in. It is one image, published for linux/amd64 only, and it carries every component the environment is: this tree built with CPython 3.14, GAP with its packages, Julia with its resolved depot, the one shared Lean project, the research checkouts, and the document toolchain (`#22`). A published tag with fewer components is a different environment, not a smaller one; pull cost is reduced without removing components (`#9`). [ENV "One image, every component", #9, #22]
+`ghcr.io/dzackgarza/sage:develop` is the environment this fork's consumers run Sage in. It is published for linux/amd64 only, and it carries every component the Sage environment is: this tree built with CPython 3.14, GAP with its packages, Julia with its resolved depot, the one shared Lean project, the research checkouts, and the document toolchain (`#22`). A Sage tag with fewer components is a different environment, not a smaller one, because importing the research packages loads components that their consumers do not name; the pull cost of a Sage job is reduced without removing components (`#9`).
+
+A job that runs no Sage does not pull the Sage image: a document job uses `develop-documents`, and a Lean job uses `develop-lean`. Such an image exists only when named jobs run nothing outside it. It shares one definition with the Sage image, by a common Dockerfile stage or a common provisioning script, so that the same tool has the same version in both. [ENV "The Sage image carries every component", "The documents image", #9, #22]
 
 ### S2. One branch, one build route, recorded identity
 
-The fork's default branch is `develop`; there is no `main`. The image is built only by `research-environment-image.yml` from `develop`, and `org.opencontainers.image.revision` in its config names the source commit. A consumer pins the linux/amd64 manifest digest or follows the tag, and the two are never confused: the fetch cache is reused only when its recorded manifest matches the requested one. [AG, ENV "What the image is pinned to"]
+The fork's default branch is `develop`; there is no `main`. The Sage image is built only by `research-environment-image.yml` from `develop`, and `org.opencontainers.image.revision` in its config names the source commit. A consumer pins the linux/amd64 manifest digest or follows the tag, and the two are never confused: the fetch cache is reused only when its recorded manifest matches the requested one. [AG, ENV "What the image is pinned to"]
 
 ### S3. Provisioning is owned here, once
 
@@ -46,7 +48,7 @@ Neither `docker/sage-image.py` nor any workflow changes a sysctl or an AppArmor 
 
 ### S5. Research checkouts follow their main heads, and the image says which
 
-Every image build, with no dispatch input, resolves each `dzackgarza` git source of `uv.lock` to the head of its main branch and installs it editable from its `/repos` checkout; `docker/research-repositories.txt` names each such repository, and the image check fails on a source of that owner the list does not name. `pyproject.toml` holds no `rev` for a research repository; a pin needs a stated reason at the pin and the owner's agreement. The image records each installed commit in `/sage/.research-revisions`, and the lock shipped in the image names the same revisions as the checkouts (`#36`, absorbed into `#24`). A git source of another owner is a dependency held to the commit the lock pins. Each research repository's test tooling is the set that repository declares (its `test` group or extra, otherwise its `dev` group); the lock is the environment. [#24 Acceptance, ENV "One image, every component", #37]
+Every image build, with no dispatch input, resolves each `dzackgarza` git source of `uv.lock` to the head of its main branch and installs it editable from its `/repos` checkout; `docker/research-repositories.txt` names each such repository, and the image check fails on a source of that owner the list does not name. `pyproject.toml` holds no `rev` for a research repository; a pin needs a stated reason at the pin and the owner's agreement. The image records each installed commit in `/sage/.research-revisions`, and the lock shipped in the image names the same revisions as the checkouts (`#36`, absorbed into `#24`). A git source of another owner is a dependency held to the commit the lock pins. Each research repository's test tooling is the set that repository declares (its `test` group or extra, otherwise its `dev` group); the lock is the environment. [#24 Acceptance, ENV "The Sage image carries every component", #37]
 
 ### S6. One shared Lean project on the latest Mathlib
 
@@ -75,4 +77,4 @@ The global *Constitution defaults* of the shared workflow apply and are not rest
 
 This constitution states the fork's own rules; AGENTS.md, ENV and the owning issues remain the detailed sources, and where one of them and this document disagree, the disagreement is a defect to correct in the same change. Amendments follow semantic versioning: a removed or redefined principle is a major change, a new principle or a materially expanded one is minor, and wording is a patch.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 2.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-24

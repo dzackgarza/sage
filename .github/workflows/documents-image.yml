@@ -1,0 +1,59 @@
+name: Documents image
+# The document stages of research-environment.Dockerfile alone: TeX, pandoc, pandoc-config.
+'on':
+  push:
+    branches:
+      - develop
+    paths:
+      - docker/research-environment.Dockerfile
+      - docker/documents-environment-check.py
+      - .github/workflows/documents-image.yml
+  schedule:
+    # Mondays 17:00 UTC: Debian updates and the current head of pandoc-config.
+    - cron: '0 17 * * 1'
+  workflow_dispatch: null
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: documents-image
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Build and publish the documents image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DOCUMENTS_IMAGE: ghcr.io/${{ github.repository_owner }}/sage:develop-documents
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docker
+          persist-credentials: false
+      - name: Free the runner's disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build, check and publish the documents image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/research-environment.Dockerfile
+          target: documents
+          # A scheduled build takes the packages of the day; a push reuses the layers it did not change.
+          no-cache: ${{ github.event_name == 'schedule' }}
+          outputs: type=image,push=true,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
+          tags: ${{ env.DOCUMENTS_IMAGE }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache-documents
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/sage:buildcache-documents,mode=max
+      - name: Report the size of the published image
+        run: |
+          docker buildx imagetools inspect "$DOCUMENTS_IMAGE"
+          docker manifest inspect -v "$DOCUMENTS_IMAGE" | jq '[.. | objects | select(.mediaType? // "" | test("layer")) | .size] | add'

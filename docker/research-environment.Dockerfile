@@ -1,8 +1,10 @@
-
-FROM debian:trixie AS base
+# TeX, pandoc and the command-line tools of a document build. The Sage image below is
+# built on this stage, and the documents image is this stage with pandoc-config added,
+# so a document tool has one definition. docker/SAGE-ENVIRONMENT.md, "The documents
+# image", says which checks use it.
+FROM debian:trixie AS document-tools
 
 ENV DEBIAN_FRONTEND=noninteractive
-ENV GIT_CEILING_DIRECTORIES=/sage/subprojects
 
 RUN printf '%s\n' \
       'path-exclude=/usr/share/doc/*' \
@@ -25,6 +27,72 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
  && uv python install --default 3.14 \
  && test "$(command -v python3)" = /usr/local/bin/python3 \
  && curl -LsSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    texlive-luatex texlive-latex-extra texlive-pictures texlive-science \
+    texlive-fonts-recommended texlive-fonts-extra texlive-fonts-extra-links lmodern cm-super \
+    texlive-bibtex-extra biber latexmk texlive-extra-utils context \
+    pdf2svg poppler-utils librsvg2-bin graphviz trash-cli parallel \
+    make patch unzip xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu; \
+    sha256=586c380a4ab18638ce6e8a0e865b6a0b450fa2317b45cadf3e682867e9e433cf; \
+    curl -fsSL --output /tmp/luahyperbolic.zip \
+        "https://ftp.gwdg.de/pub/ctan/macros/luatex/latex/luahyperbolic.zip"; \
+    echo "$sha256  /tmp/luahyperbolic.zip" | sha256sum -c -; \
+    mkdir -p /usr/local/share/texmf/tex/lualatex; \
+    unzip -q /tmp/luahyperbolic.zip -d /usr/local/share/texmf/tex/lualatex; \
+    rm -f /tmp/luahyperbolic.zip; \
+    mktexlsr /usr/local/share/texmf; \
+    kpsewhich luahyperbolic.sty
+
+RUN set -eu; \
+    version=3.14; \
+    sha256=dedb81f20345b76d7168ba551d90abceb707977fece789a79874094fe3833915; \
+    curl -fsSL -o /tmp/pandoc.deb \
+        "https://github.com/jgm/pandoc/releases/download/${version}/pandoc-${version}-1-amd64.deb"; \
+    echo "$sha256  /tmp/pandoc.deb" | sha256sum -c -; \
+    apt-get update; \
+    apt-get install -y /tmp/pandoc.deb; \
+    rm -f /tmp/pandoc.deb; \
+    rm -rf /var/lib/apt/lists/*; \
+    test "$(command -v pandoc)" = /usr/bin/pandoc; \
+    test "$(pandoc --version | head -n 1)" = "pandoc ${version}"
+
+RUN set -eu; \
+    cd /tmp; \
+    curl -fsSLo crossref.tar.xz \
+        https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.26b/pandoc-crossref-Linux-X64.tar.xz; \
+    echo '4ba5c4b2e265a72f6f7eff490d7e4f17dbffd0e24be8fad45121b060f91aa8c9  crossref.tar.xz' | sha256sum -c -; \
+    tar -xJf crossref.tar.xz pandoc-crossref; \
+    install -m755 pandoc-crossref /usr/local/bin/; \
+    rm crossref.tar.xz pandoc-crossref
+
+RUN set -eu; \
+    cd /tmp; \
+    curl -fsSLo latexrun https://raw.githubusercontent.com/aclements/latexrun/38ff6ec2815654513c91f64bdf2a5760c85da26e/latexrun; \
+    for fix in 0001-biber-nocite-star 0002-fix-regex-syntaxwarnings; do \
+        curl -fsSLo "$fix.patch" "https://aur.archlinux.org/cgit/aur.git/plain/$fix.patch?h=latexrun-git&id=e4aeb55f4d0bcfdead44b9aee923ad5bb7400af7"; \
+        patch latexrun "$fix.patch"; \
+    done; \
+    echo '0ab2a63e5f2197e70e0eb77abdb18179c924e4509fa35848128c954f0ccf35f5  latexrun' | sha256sum -c -; \
+    install -m755 latexrun /usr/local/bin/; \
+    rm latexrun 0001-biber-nocite-star.patch 0002-fix-regex-syntaxwarnings.patch
+
+FROM document-tools AS documents
+
+# BuildKit resolves the head of the branch at each build; .git records which it was.
+ADD --keep-git-dir=true https://github.com/dzackgarza/pandoc-config.git#main /repos/pandoc-config
+ENV PANDOC_DIR=/repos/pandoc-config
+RUN ln -s /repos/pandoc-config /root/.pandoc
+COPY docker/documents-environment-check.py /usr/local/libexec/
+RUN python3 /usr/local/libexec/documents-environment-check.py
+
+FROM document-tools AS base
+
+ENV GIT_CEILING_DIRECTORIES=/sage/subprojects
 
 COPY build /sage/build
 COPY .upstream.d /sage/.upstream.d
@@ -52,26 +120,15 @@ RUN apt-get update \
     polymake libpolymake-dev libgiac-dev xcas fricas kissat cliquer \
     sagemath-database-graphs sagemath-database-polytopes \
     pari-galdata pari-elldata pari-seadata pari-galpol \
-    graphviz dvipng imagemagick \
+    dvipng imagemagick \
     cmake libpcre2-dev cargo rustc ccache rsync binutils-gold \
  && rm -rf /var/lib/apt/lists/*
 
 RUN apt-get update \
- && apt-get install -y texlive-full pdf2svg poppler-utils inkscape nodejs unzip xz-utils \
+ && apt-get install -y texlive-full inkscape nodejs \
     libwebkit2gtk-4.1-0 xvfb xauth xdotool strace dbus libglib2.0-bin \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
-
-RUN set -eu; \
-    sha256=586c380a4ab18638ce6e8a0e865b6a0b450fa2317b45cadf3e682867e9e433cf; \
-    curl -fsSL --output /tmp/luahyperbolic.zip \
-        "https://ftp.gwdg.de/pub/ctan/macros/luatex/latex/luahyperbolic.zip"; \
-    echo "$sha256  /tmp/luahyperbolic.zip" | sha256sum -c -; \
-    mkdir -p /usr/local/share/texmf/tex/lualatex; \
-    unzip -q /tmp/luahyperbolic.zip -d /usr/local/share/texmf/tex/lualatex; \
-    rm -f /tmp/luahyperbolic.zip; \
-    mktexlsr /usr/local/share/texmf; \
-    kpsewhich luahyperbolic.sty
 
 RUN set -eu; \
     version=1.11.9; \
@@ -85,20 +142,8 @@ RUN set -eu; \
     rm -rf /var/lib/apt/lists/*; \
     test -x /usr/local/bin/quarto; \
     echo "quarto $(quarto --version)"; \
-    test "$(quarto --version)" = "${version}"
-
-RUN set -eu; \
-    version=3.14; \
-    sha256=dedb81f20345b76d7168ba551d90abceb707977fece789a79874094fe3833915; \
-    curl -fsSL -o /tmp/pandoc.deb \
-        "https://github.com/jgm/pandoc/releases/download/${version}/pandoc-${version}-1-amd64.deb"; \
-    echo "$sha256  /tmp/pandoc.deb" | sha256sum -c -; \
-    apt-get update; \
-    apt-get install -y /tmp/pandoc.deb; \
-    rm -f /tmp/pandoc.deb; \
-    rm -rf /var/lib/apt/lists/*; \
-    test "$(command -v pandoc)" = /usr/bin/pandoc; \
-    test "$(pandoc --version | head -n 1)" = "pandoc ${version}"
+    test "$(quarto --version)" = "${version}"; \
+    test "$(command -v pandoc)" = /usr/bin/pandoc
 
 RUN uv venv /sage/.venv --python 3.14
 

@@ -15,7 +15,8 @@ research-environment delta. The development feedback loop is
 Use the [shared math container](https://github.com/dzackgarza/ai-review-ci/blob/main/SAGE-CONTAINER.md#use-the-image)
 (`ghcr.io/dzackgarza/sage:develop`) for Lean/elan, Sage with mypy, GAP,
 Julia/Oscar, Macaulay2, and Singular. The guide covers image pull/run commands,
-CI use, and the host launchers.
+CI use, the host launchers, and the smaller images for a job that runs only
+documents or only Lean.
 
 The image is published from this fork's default branch, `develop`; there is no
 `main`. Provisioning is owned here: [docker/SAGE-ENVIRONMENT.md](docker/SAGE-ENVIRONMENT.md)
