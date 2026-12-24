@@ -2,9 +2,16 @@
 default:
     @just --list
 
-[doc("Run one pure provisioning pytest file or exact case.")]
+[doc("Run one provisioning pytest file or exact case; the environment test runs in the Sage container.")]
 test-file file case="":
-    @PYTEST_ADDOPTS="--confcutdir=docker/tests" sh -c 'exec ai-test-focus --runner pytest --python "$(command -v python3)" "$@"' sh --file {{quote(file)}} {{if case == "" { "" } else { "--case " + quote(case) }}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    interpreter=python3
+    if [[ {{ quote(file) }} == *docker/test_math_environment.py ]]; then
+        interpreter=sage-docker-python
+    fi
+    export PYTEST_ADDOPTS="--confcutdir=docker/tests"
+    exec ai-test-focus --runner pytest --python "$(command -v "$interpreter")" --file {{ quote(file) }} {{ if case == "" { "" } else { "--case " + quote(case) } }}
 
 [private]
 research-environment-sync: research-environment-venv research-environment-sage research-environment-repositories research-environment-lean research-environment-math research-environment-pip-check

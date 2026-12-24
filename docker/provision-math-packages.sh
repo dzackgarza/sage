@@ -41,6 +41,7 @@ export CFLAGS=
 export CXXFLAGS=
 export FCFLAGS=
 export F77FLAGS=
+export SAGE_FAT_BINARY=yes
 
 install -d "$SAGE_ROOT/config"
 install -m 755 /usr/share/misc/config.guess /usr/share/misc/config.sub "$SAGE_ROOT/config/"

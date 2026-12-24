@@ -114,6 +114,10 @@ def test_nauty() -> None:
     assert len(list(graphs.nauty_geng("3"))) == 4
 
 
+def test_nauty_runs_without_avx512() -> None:
+    assert "%zmm" not in run("objdump", "-d", "--no-show-raw-insn", "/sage/.venv/bin/geng")
+
+
 def test_octave() -> None:
     run("octave", "--no-gui", "--quiet", "--eval", "A=[1 2;3 4]; assert(det(A) == -2);")
 
