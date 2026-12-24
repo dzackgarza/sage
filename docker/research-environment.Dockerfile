@@ -196,7 +196,7 @@ RUN set -eu; \
 RUN set -eu; \
     SAGE_LOCAL=/sage/.venv; \
     sha256="02651d99c391007d384b3fadbc20abc6916b77036f9e496c99e9ce8688ca4b53"; \
-    curl -fsSL --connect-timeout 30 --retry 8 --retry-all-errors -o /tmp/pari.tar.gz "https://pari.math.u-bordeaux.fr/pub/pari/unix/pari-2.17.4.tar.gz"; \
+    curl -fsSL --connect-timeout 30 --retry 8 --retry-all-errors -o /tmp/pari.tar.gz "https://github.com/passagemath/passagemath/releases/download/passagemath-10.8.6/pari-2.17.4.tar.gz"; \
     echo "${sha256}  /tmp/pari.tar.gz" | sha256sum -c -; \
     mkdir /tmp/pari; tar -xzf /tmp/pari.tar.gz -C /tmp/pari --strip-components=1; \
     cd /tmp/pari; \
