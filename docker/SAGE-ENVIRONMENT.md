@@ -388,6 +388,17 @@ python3 docker/sage-image.py --rootfs ~/sage-image/rootfs run \
   -- /sage/.venv/bin/python /sage/docker/check-lean-environment.py
 ```
 
+**The Lean image for CI.** `ghcr.io/dzackgarza/sage:develop-lean` carries only that
+shared Lean project, its toolchain, `/opt/lean-image.json`, `/repos/lean-categories`
+and the command-line tools the Lean checks call (`just`, `uv`, `python3`, `rg`, `jq`).
+A CI job of a Lean repository pulls it instead of the full image, whose download alone
+takes 5 to 11 minutes. `.github/workflows/lean-environment-image.yml` builds it from
+`docker/lean-environment.Dockerfile` after each run of the research image workflow, or
+by dispatch. The build reads `dev.dzackgarza.mathlib.revision` from the published
+`develop` image and runs `docker/provision-lean-packages.sh` at that revision, so both
+images carry the same Mathlib and toolchain. It then runs
+`docker/check-lean-environment.py`, and records the revision under the same label.
+
 An unpacked image reaches the same state by running the same script; `--dry-run`
 resolves the current head and reports whether the shared project would move:
 
