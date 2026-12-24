@@ -398,6 +398,8 @@ by dispatch. The build reads `dev.dzackgarza.mathlib.revision` from the publishe
 `develop` image and runs `docker/provision-lean-packages.sh` at that revision, so both
 images carry the same Mathlib and toolchain. It then runs
 `docker/check-lean-environment.py`, and records the revision under the same label.
+The provisioning script is on the `PATH` of the Lean image as `provision-lean-packages`,
+with its variables set, for a job that moves a checkout to the revisions of the image.
 
 An unpacked image reaches the same state by running the same script; `--dry-run`
 resolves the current head and reports whether the shared project would move:

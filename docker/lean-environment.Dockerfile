@@ -17,22 +17,21 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
  && test "$(command -v python3)" = /usr/local/bin/python3 \
  && curl -LsSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 
-ENV ELAN_HOME=/opt/elan
+ENV ELAN_HOME=/opt/elan \
+    MATHLIB_PROJECT=/opt/mathlib \
+    MATHLIB_RECORD=/opt/lean-image.json \
+    MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
+    PYTHON=python3
 ENV PATH=/opt/elan/bin:$PATH
+COPY docker/provision-lean-packages.sh /usr/local/bin/provision-lean-packages
 
 FROM base AS lean
 RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
     | sh -s -- -y --no-modify-path --default-toolchain none \
  && elan --version
-COPY docker/provision-lean-packages.sh /usr/local/libexec/
 ARG MATHLIB_REVISION
 RUN git clone --quiet --depth 1 https://github.com/dzackgarza/lean-categories /repos/lean-categories \
- && MATHLIB_REVISION="${MATHLIB_REVISION}" \
-    MATHLIB_PROJECT=/opt/mathlib \
-    MATHLIB_RECORD=/opt/lean-image.json \
-    MATHLIB_REPOSITORY=https://github.com/leanprover-community/mathlib4 \
-    PYTHON=python3 \
-    bash /usr/local/libexec/provision-lean-packages.sh /repos
+ && MATHLIB_REVISION="${MATHLIB_REVISION}" provision-lean-packages /repos
 
 FROM base
 COPY --from=lean /opt/elan /opt/elan
