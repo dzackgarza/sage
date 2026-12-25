@@ -13,6 +13,23 @@ from sage.all import Graph, graphs, var, ZZ, QQ
 from sage_extensions.all import Lattices
 from sage_julia_bridge import julia
 
+
+assert subprocess.check_output(("ghc", "--numeric-version"), text=True).strip() == "9.6.7"
+assert Path("/opt/.ghcup/hls/2.12.0.0/bin/haskell-language-server-9.6.7").is_file()
+for command in (
+    ("ghc", "--numeric-version"),
+    ("ghc", "-e", "(1 + 1 :: Int)"),
+    ("ghc-pkg", "field", "base", "import-dirs"),
+    ("stack", "--version"),
+    ("cabal", "--version"),
+    ("hlint", "--version"),
+    ("ormolu", "--version"),
+    ("haskell-language-server-wrapper", "--version"),
+    ("ghcid", "--version"),
+    ("ctags", "--version"),
+):
+    subprocess.run(command, check=True, timeout=45, capture_output=True)
+
 subprocess.run([
     "python", "-c", "import sys, sage.all; assert sys.prefix == '/sage/.venv'",
 ], check=True)

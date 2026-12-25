@@ -646,3 +646,15 @@ for its steps are here, keyed by step name.
 | Reproduce the stage-1 research records, and Reproduce the stage-1 known-family records | `coble_I18_vinberg-chamber` is the stage-2 record: Vinberg's algorithm on I_{1,8} with candidates k_0 ≥ 1, nine walls, and its printed Gram matrix is the comparison target. The step compares the whole body after the provenance block. Two forms of elapsed time are removed before the comparison and printed as diagnostics: a trailing `(152 s)`, and prose such as `materialised in 29.8s` or `built in 295 s` (sage#16; run 42362483952 on `coble_isotropic_orbits`). Each other character is compared, and a changed mathematical value fails the step with its diff. |
 | Read the I_{1,8} chamber with CoxIter | `set -e` is necessary: the acceptance is a Python assertion, and without it a failed comparison falls through and the step stays green. CoxIter reads a graph file whose first line is the vertex count, then one `<a> <b> <order>` per edge. A research record is not that format: in run 42362483952 CoxIter read the digits of the first root line as a vertex count and reported an eight-vertex simplex. The step builds the graph from the `walls: 9` line and the `edges (i, j, label)` list of the record. The verdict of the engine (cocompactness, covolume, characteristic) is evidence, not a gate, so that call may exit non-zero. The acceptance is the reading: the Coxeter matrix that `-pcm` prints (m_ij = 2 where there is no edge) must equal, entry by entry, the matrix of the edge list of the record, and that call must exit 0. |
 | Show the layer media types it published | The step reads the digest that a runner pulls and the compression of its layers. |
+
+## Haskell development tools
+
+The shared research image provisions the global Haskell QC toolchain through
+`docker/provision-research-tools.sh`: GHC 9.6.7 (via GHCup), Cabal, Stack, HLint, Ormolu,
+Haskell Language Server 2.12.0.0, ghcid 1.0.0, and Universal Ctags. Both full and incremental
+image Dockerfiles execute that provisioner. Image publication runs
+`docker/research-environment-check.py`, which verifies each executable and a
+working GHC expression. If any mandatory tool is unavailable, the image build
+fails rather than publishing a reduced toolchain. Haskell consumers use the
+existing shared-image launcher and the central `ai-review-ci` Haskell profile;
+no project-specific image is required.
